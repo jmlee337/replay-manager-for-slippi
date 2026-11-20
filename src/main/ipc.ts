@@ -134,6 +134,7 @@ import {
   startOfflineModeSet,
   deafenForOfflineModeAndSend,
 } from './offlinemode';
+import LuckyStats from './luckystats';
 
 type ReplayDir = {
   dir: string;
@@ -1656,6 +1657,27 @@ export default function setupIPCs(
       setOwnSmuggleCostumeIndex(smuggleCostumeIndex);
     },
   );
+
+  const luckyStats = new LuckyStats(mainWindow);
+  ipcMain.removeHandler('getCallbackServerStatus');
+  ipcMain.handle('getCallbackServerStatus', () =>
+    luckyStats.getCallbackServerStatus(),
+  );
+
+  ipcMain.removeHandler('stopCallbackServer');
+  ipcMain.handle('stopCallbackServer', () => luckyStats.stopCallbackServer());
+
+  ipcMain.removeHandler('startCallbackServer');
+  ipcMain.handle('startCallbackServer', () => luckyStats.startCallbackServer());
+
+  ipcMain.removeHandler('luckyStatsLogin');
+  ipcMain.handle('luckyStatsLogin', () => luckyStats.login());
+
+  ipcMain.removeHandler('luckyStatsLogout');
+  ipcMain.handle('luckyStatsLogout', () => luckyStats.logout());
+
+  ipcMain.removeHandler('getLuckyStatsUser');
+  ipcMain.handle('getLuckyStatsUser', () => luckyStats.getUser());
 
   ipcMain.removeHandler('copyToClipboard');
   ipcMain.handle('copyToClipboard', (event, text: string) => {

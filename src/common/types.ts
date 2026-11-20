@@ -568,3 +568,18 @@ export type OfflineModeStatus = {
   addressOrHost: string;
   error: string;
 };
+
+export enum CallbackServerStatus {
+  STOPPED,
+  STARTING,
+  STARTED,
+}
+
+export type LuckyStatsUser = {
+  displayName: string;
+  startgg?: {
+    userId: string;
+    handle: string;
+  };
+  parrygg: { userId: string; gamerTag: string }[];
+};

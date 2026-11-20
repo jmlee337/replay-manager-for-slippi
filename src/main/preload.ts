@@ -27,6 +27,8 @@ import {
   OfflineModeStatus,
   StartggGame,
   Subdir,
+  CallbackServerStatus,
+  LuckyStatsUser,
 } from '../common/types';
 
 const electronHandler = {
@@ -305,6 +307,16 @@ const electronHandler = {
     ipcRenderer.invoke('getSmuggleCostumeIndex'),
   setSmuggleCostumeIndex: (smuggleCostumeIndex: boolean) =>
     ipcRenderer.invoke('setSmuggleCostumeIndex', smuggleCostumeIndex),
+  getCallbackServerStatus: (): Promise<CallbackServerStatus> =>
+    ipcRenderer.invoke('getCallbackServerStatus'),
+  stopCallbackServer: (): Promise<void> =>
+    ipcRenderer.invoke('stopCallbackServer'),
+  startCallbackServer: (): Promise<void> =>
+    ipcRenderer.invoke('startCallbackServer'),
+  luckyStatsLogin: (): Promise<void> => ipcRenderer.invoke('luckyStatsLogin'),
+  luckyStatsLogout: (): Promise<void> => ipcRenderer.invoke('luckyStatsLogout'),
+  getLuckyStatsUser: (): Promise<LuckyStatsUser | null> =>
+    ipcRenderer.invoke('getLuckyStatsUser'),
   copyToClipboard: (text: string): Promise<void> =>
     ipcRenderer.invoke('copyToClipboard', text),
   getVersion: (): Promise<string> => ipcRenderer.invoke('getVersion'),
@@ -360,6 +372,24 @@ const electronHandler = {
   ) => {
     ipcRenderer.removeAllListeners('usbstorage');
     ipcRenderer.on('usbstorage', callback);
+  },
+  onCallbackServerStatus: (
+    callback: (
+      event: IpcRendererEvent,
+      callbackServerStatus: CallbackServerStatus,
+    ) => void,
+  ) => {
+    ipcRenderer.removeAllListeners('callbackServerStatus');
+    ipcRenderer.on('callbackServerStatus', callback);
+  },
+  onLuckyStatsUser: (
+    callback: (
+      event: IpcRendererEvent,
+      luckyStatsUser: LuckyStatsUser | null,
+    ) => void,
+  ) => {
+    ipcRenderer.removeAllListeners('luckyStatsUser');
+    ipcRenderer.on('luckyStatsUser', callback);
   },
   update: (): Promise<void> => ipcRenderer.invoke('update'),
   isMac: process.platform === 'darwin',

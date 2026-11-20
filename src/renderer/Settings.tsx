@@ -35,6 +35,7 @@ import {
   EnforcerSetting,
   Mode,
 } from '../common/types';
+import LuckyStatsSettings from './LuckyStatsSettings';
 
 function LabeledRadioButton({ label, value }: { label: string; value: Mode }) {
   return (
@@ -334,7 +335,8 @@ export default function Settings({
               </Stack>
             </>
           )}
-          <Stack>
+          <Stack marginTop="8px">
+            <LuckyStatsSettings />
             <LabeledCheckbox
               checked={guidedMode}
               label="Use walkthrough mode"
