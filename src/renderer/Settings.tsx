@@ -305,21 +305,24 @@ export default function Settings({
                   value={startggApiKey}
                   variant="standard"
                 />
-                <Stack
-                  alignItems="center"
-                  justifyContent="center"
-                  height="40px"
-                  width="40px"
-                  flexShrink={0}
-                >
-                  {getttingStartggUser ? (
-                    <CircularProgress size="24px" />
-                  ) : (
-                    <IconButton onClick={getStartggUser}>
-                      <Refresh />
-                    </IconButton>
-                  )}
-                </Stack>
+                {startggUserError || getttingStartggUser ? (
+                  <Stack
+                    alignItems="center"
+                    justifyContent="center"
+                    height="40px"
+                    width="40px"
+                    flexShrink={0}
+                  >
+                    {getttingStartggUser && <CircularProgress size="24px" />}
+                    {!getttingStartggUser && (
+                      <IconButton onClick={getStartggUser}>
+                        <Refresh />
+                      </IconButton>
+                    )}
+                  </Stack>
+                ) : (
+                  <Stack marginRight="8px" />
+                )}
                 <Button
                   disabled={copied}
                   endIcon={copied ? undefined : <ContentCopy />}

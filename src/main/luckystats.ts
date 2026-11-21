@@ -4,7 +4,11 @@ import GracefulShutdown from 'http-graceful-shutdown';
 import { BrowserWindow, shell } from 'electron';
 import Store from 'electron-store';
 import { createHash, randomBytes } from 'crypto';
-import { CallbackServerStatus, LuckyStatsUser } from '../common/types';
+import {
+  CallbackServerStatus,
+  LuckyStatsStatus,
+  LuckyStatsUser,
+} from '../common/types';
 
 const LOGIN_SCOPES = ['game-data:upload', 'game-data:status'];
 
@@ -23,6 +27,8 @@ export default class LuckyStats {
 
   private state: string;
 
+  private accessTokenToUser: Map<string, LuckyStatsUser>;
+
   constructor(mainWindow: BrowserWindow) {
     this.mainWindow = mainWindow;
     this.store = new Store<{ luckyStatsAccessToken: string }>();
@@ -31,6 +37,7 @@ export default class LuckyStats {
     this.callbackServerStatus = CallbackServerStatus.STOPPED;
     this.challenge = '';
     this.state = '';
+    this.accessTokenToUser = new Map();
   }
 
   async getUser(
@@ -38,6 +45,11 @@ export default class LuckyStats {
   ): Promise<LuckyStatsUser | null> {
     if (!accessToken) {
       return null;
+    }
+
+    const cachedUser = this.accessTokenToUser.get(accessToken);
+    if (cachedUser) {
+      return cachedUser;
     }
 
     try {
@@ -113,7 +125,7 @@ export default class LuckyStats {
       const startggUserId = data?.startgg?.userId;
       const startggHandle = data?.startgg?.handle;
       const parryggAccounts = data?.parrygg?.accounts;
-      return {
+      const user: LuckyStatsUser = {
         displayName,
         startgg:
           startggUserId &&
@@ -127,13 +139,37 @@ export default class LuckyStats {
             : undefined,
         parrygg: Array.isArray(parryggAccounts) ? parryggAccounts : [],
       };
+      this.accessTokenToUser.set(accessToken, user);
+      return user;
     } catch {
       return null;
     }
   }
 
-  private updateUser(user: LuckyStatsUser | null) {
+  async getStatus(): Promise<LuckyStatsStatus> {
+    return {
+      connected: Boolean(await this.getUser()),
+    };
+  }
+
+  private async updateStatus() {
+    this.mainWindow.webContents.send(
+      'luckyStatsStatus',
+      await this.getStatus(),
+    );
+  }
+
+  private updateAccessTokenAndUser(
+    accessToken: string,
+    user: LuckyStatsUser | null,
+  ) {
+    this.accessToken = accessToken;
+    this.store.set('luckyStatsAccessToken', this.accessToken);
     this.mainWindow.webContents.send('luckyStatsUser', user);
+    if (user) {
+      this.accessTokenToUser.set(accessToken, user);
+    }
+    this.updateStatus();
   }
 
   getCallbackServerStatus() {
@@ -185,7 +221,7 @@ export default class LuckyStats {
 
     this.updateCallbackServerStatus(CallbackServerStatus.STARTING);
     const app = express();
-    this.server = app.listen(() => {
+    this.server = app.listen(async () => {
       if (!this.server) {
         throw new Error('unreachable');
       }
@@ -285,15 +321,13 @@ export default class LuckyStats {
               .send('Login could not be completed. Please try again');
             return;
           }
-          this.updateUser(newUser);
 
+          this.updateAccessTokenAndUser(accessToken, newUser);
           res
             .status(200)
             .send(
               'Success! You can close this tab and return to Replay Reporter for Slippi.',
             );
-          this.accessToken = accessToken;
-          this.store.set('luckyStatsAccessToken', this.accessToken);
           this.stopCallbackServer();
         } catch {
           res
@@ -308,7 +342,12 @@ export default class LuckyStats {
     });
   }
 
-  login() {
+  private updateLoggingIn(loggingIn: boolean) {
+    this.mainWindow.webContents.send('luckyStatsLoggingIn', loggingIn);
+  }
+
+  async login() {
+    this.updateLoggingIn(true);
     const params = new URLSearchParams({
       client_id: 'replay-reporter',
       response_type: 'code',
@@ -318,12 +357,11 @@ export default class LuckyStats {
       code_challenge: this.challenge,
       code_challenge_method: 'S256',
     });
-    shell.openExternal(`https://luckystats.gg/account/connect?${params}`);
+    await shell.openExternal(`https://luckystats.gg/account/connect?${params}`);
+    this.updateLoggingIn(false);
   }
 
   logout() {
-    this.accessToken = '';
-    this.store.set('luckyStatsAccessToken', this.accessToken);
-    this.updateUser(null);
+    this.updateAccessTokenAndUser('', null);
   }
 }

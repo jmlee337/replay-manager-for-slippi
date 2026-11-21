@@ -1680,6 +1680,9 @@ export default function setupIPCs(
   ipcMain.removeHandler('luckyStatsLogout');
   ipcMain.handle('luckyStatsLogout', () => luckyStats.logout());
 
+  ipcMain.removeHandler('getLuckyStatsStatus');
+  ipcMain.handle('getLuckyStatsStatus', () => luckyStats.getStatus());
+
   ipcMain.removeHandler('getLuckyStatsUser');
   ipcMain.handle('getLuckyStatsUser', () => luckyStats.getUser());
 

@@ -2,6 +2,8 @@ import {
   BrowserUpdated,
   Close,
   ContentCopy,
+  FileUpload,
+  FileUploadOff,
   FolderOpen,
   Router,
 } from '@mui/icons-material';
@@ -36,6 +38,7 @@ import {
   CopyHostOrClient,
   CopyHostFormat,
   GuideState,
+  LuckyStatsStatus,
 } from '../common/types';
 import ErrorDialog from './ErrorDialog';
 import LabeledCheckbox from './LabeledCheckbox';
@@ -427,6 +430,20 @@ export default function CopyControls({
   guideState: GuideState;
   setGuideBackdropOpen: (backdropOpen: boolean) => void;
 }) {
+  const [luckyStatsStatus, setLuckyStatsStatus] = useState<LuckyStatsStatus>({
+    connected: false,
+  });
+  useEffect(() => {
+    (async () => {
+      setLuckyStatsStatus(await window.electron.getLuckyStatsStatus());
+    })();
+  }, []);
+  useEffect(() => {
+    window.electron.onLuckyStatsStatus((event, newLuckyStatsStatus) => {
+      setLuckyStatsStatus(newLuckyStatsStatus);
+    });
+  }, []);
+
   const [hosting, setHosting] = useState(false);
   const [copySettingsOpen, setCopySettingsOpen] = useState(elevateSettings);
   const [copyToastOpen, setCopyToastOpen] = useState(false);
@@ -517,12 +534,7 @@ export default function CopyControls({
             </IconButton>
           </Tooltip>
         </Stack>
-        <Stack
-          alignItems="center"
-          direction="row"
-          justifyContent="right"
-          spacing="8px"
-        >
+        <Stack alignItems="center" direction="row" justifyContent="right">
           <ErrorDialog
             messages={[error]}
             onClose={() => {
@@ -531,6 +543,19 @@ export default function CopyControls({
             }}
             open={errorDialogOpen}
           />
+          {luckyStatsStatus.connected ? (
+            <Tooltip title="Uploading to LuckyStats">
+              <IconButton>
+                <FileUpload />
+              </IconButton>
+            </Tooltip>
+          ) : (
+            <Tooltip title="Connect to LuckyStats for automatic uploads">
+              <FileUploadOff
+                sx={{ color: (theme) => theme.palette.text.disabled }}
+              />
+            </Tooltip>
+          )}
           <Button
             variant="text"
             onClick={() => {

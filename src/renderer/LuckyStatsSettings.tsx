@@ -54,6 +54,7 @@ export default function LuckyStatsSettings({
     })();
   }, [getUser]);
 
+  const [loggingIn, setLoggingIn] = useState(false);
   useEffect(() => {
     window.electron.onCallbackServerStatus((event, newCallbackServerStatus) => {
       setCallbackServerStatus((oldCallbackServerStatus) => {
@@ -69,6 +70,9 @@ export default function LuckyStatsSettings({
     window.electron.onLuckyStatsUser((event, newUser) => {
       setUser(newUser);
     });
+    window.electron.onLuckyStatsLoggingIn((event, newLoggingIn) => {
+      setLoggingIn(newLoggingIn);
+    });
   }, []);
 
   return (
@@ -82,7 +86,7 @@ export default function LuckyStatsSettings({
         <Typography variant="caption">
           {error && `LuckyStats error: ${error}`}
           {!error && user && `Uploading to LuckyStats as: ${user.displayName}`}
-          {!error && !user && 'Upload to LuckyStats'}
+          {!error && !user && 'Connect to LuckyStats for automatic uploads'}
         </Typography>
         {startggUser &&
           user?.startgg &&
@@ -102,21 +106,22 @@ export default function LuckyStatsSettings({
         )}
       </Stack>
       <Stack direction="row" alignItems="center">
-        <Stack
-          alignItems="center"
-          justifyContent="center"
-          height="40px"
-          width="40px"
-          flexShrink={0}
-        >
-          {getting ? (
-            <CircularProgress size="24px" />
-          ) : (
-            <IconButton onClick={getUser}>
-              <Refresh />
-            </IconButton>
-          )}
-        </Stack>
+        {(getting || error) && (
+          <Stack
+            alignItems="center"
+            justifyContent="center"
+            height="40px"
+            width="40px"
+            flexShrink={0}
+          >
+            {getting && <CircularProgress size="24px" />}
+            {!getting && (
+              <IconButton onClick={getUser}>
+                <Refresh />
+              </IconButton>
+            )}
+          </Stack>
+        )}
         {user ? (
           <Button
             disabled={getting || Boolean(error)}
@@ -150,10 +155,13 @@ export default function LuckyStatsSettings({
         <DialogTitle>Connect to LuckyStats</DialogTitle>
         <DialogActions>
           <Button
-            disabled={callbackServerStatus !== CallbackServerStatus.STARTED}
+            disabled={
+              callbackServerStatus !== CallbackServerStatus.STARTED || loggingIn
+            }
             endIcon={
-              callbackServerStatus === CallbackServerStatus.STARTING ? (
-                <CircularProgress />
+              callbackServerStatus === CallbackServerStatus.STARTING ||
+              loggingIn ? (
+                <CircularProgress size="24px" />
               ) : undefined
             }
             variant="contained"
@@ -161,7 +169,7 @@ export default function LuckyStatsSettings({
               window.electron.luckyStatsLogin();
             }}
           >
-            Login!
+            Retry
           </Button>
         </DialogActions>
       </Dialog>

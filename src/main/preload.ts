@@ -30,6 +30,7 @@ import {
   CallbackServerStatus,
   LuckyStatsUser,
   StartggUser,
+  LuckyStatsStatus,
 } from '../common/types';
 
 const electronHandler = {
@@ -318,6 +319,8 @@ const electronHandler = {
     ipcRenderer.invoke('startCallbackServer'),
   luckyStatsLogin: (): Promise<void> => ipcRenderer.invoke('luckyStatsLogin'),
   luckyStatsLogout: (): Promise<void> => ipcRenderer.invoke('luckyStatsLogout'),
+  getLuckyStatsStatus: (): Promise<LuckyStatsStatus> =>
+    ipcRenderer.invoke('getLuckyStatsStatus'),
   getLuckyStatsUser: (): Promise<LuckyStatsUser | null> =>
     ipcRenderer.invoke('getLuckyStatsUser'),
   copyToClipboard: (text: string): Promise<void> =>
@@ -385,6 +388,15 @@ const electronHandler = {
     ipcRenderer.removeAllListeners('callbackServerStatus');
     ipcRenderer.on('callbackServerStatus', callback);
   },
+  onLuckyStatsStatus: (
+    callback: (
+      event: IpcRendererEvent,
+      luckyStatsStatus: LuckyStatsStatus,
+    ) => void,
+  ) => {
+    ipcRenderer.removeAllListeners('luckyStatsStatus');
+    ipcRenderer.on('luckyStatsStatus', callback);
+  },
   onLuckyStatsUser: (
     callback: (
       event: IpcRendererEvent,
@@ -393,6 +405,12 @@ const electronHandler = {
   ) => {
     ipcRenderer.removeAllListeners('luckyStatsUser');
     ipcRenderer.on('luckyStatsUser', callback);
+  },
+  onLuckyStatsLoggingIn: (
+    callback: (event: IpcRendererEvent, loggingIn: boolean) => void,
+  ) => {
+    ipcRenderer.removeAllListeners('luckyStatsLoggingIn');
+    ipcRenderer.on('luckyStatsLoggingIn', callback);
   },
   update: (): Promise<void> => ipcRenderer.invoke('update'),
   isMac: process.platform === 'darwin',

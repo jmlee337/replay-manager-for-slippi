@@ -584,6 +584,10 @@ export type LuckyStatsUser = {
   parrygg: { userId: string; gamerTag: string }[];
 };
 
+export type LuckyStatsStatus = {
+  connected: boolean;
+};
+
 export type StartggUser = {
   userId: number;
   gamerTag: string;
