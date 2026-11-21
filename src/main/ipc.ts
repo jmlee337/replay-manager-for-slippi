@@ -62,6 +62,7 @@ import {
   assignStation,
   getPoolsByWave,
   getSelectedSetChain,
+  getCurrentUser,
 } from './startgg';
 import {
   getReplaysInDir,
@@ -1398,6 +1399,9 @@ export default function setupIPCs(
       gameData: StartggGame[],
     ) => reportOfflineModeSet(id, winnerId, isDQ, gameData),
   );
+
+  ipcMain.removeHandler('getCurrentUser');
+  ipcMain.handle('getCurrentUser', () => getCurrentUser(sggApiKey));
 
   ipcMain.removeHandler('getTournaments');
   ipcMain.handle('getTournaments', async () => {

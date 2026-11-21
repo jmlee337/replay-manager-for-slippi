@@ -6,13 +6,22 @@ import {
   DialogTitle,
   IconButton,
   Stack,
+  Tooltip,
   Typography,
 } from '@mui/material';
 import { useCallback, useEffect, useState } from 'react';
-import { Refresh } from '@mui/icons-material';
-import { CallbackServerStatus, LuckyStatsUser } from '../common/types';
+import { Check, Close, Refresh } from '@mui/icons-material';
+import {
+  CallbackServerStatus,
+  LuckyStatsUser,
+  StartggUser,
+} from '../common/types';
 
-export default function LuckyStatsSettings() {
+export default function LuckyStatsSettings({
+  startggUser,
+}: {
+  startggUser: StartggUser | null;
+}) {
   const [open, setOpen] = useState(false);
   const [error, setError] = useState('');
 
@@ -69,19 +78,45 @@ export default function LuckyStatsSettings() {
       justifyContent="space-between"
       height="40px"
     >
-      <Typography variant="caption">
-        {error && `LuckyStats error: ${error}`}
-        {!error && user && `Uploading to LuckyStats as: ${user.displayName}`}
-        {!error && !user && 'Upload to LuckyStats'}
-      </Typography>
-      <Stack direction="row" alignItems="center">
-        {getting ? (
-          <CircularProgress size="24px" />
-        ) : (
-          <IconButton onClick={getUser}>
-            <Refresh />
-          </IconButton>
+      <Stack direction="row" alignItems="center" gap="8px">
+        <Typography variant="caption">
+          {error && `LuckyStats error: ${error}`}
+          {!error && user && `Uploading to LuckyStats as: ${user.displayName}`}
+          {!error && !user && 'Upload to LuckyStats'}
+        </Typography>
+        {startggUser &&
+          user?.startgg &&
+          (startggUser.userId === Number.parseInt(user.startgg.userId, 10) ? (
+            <Check color="success" />
+          ) : (
+            <Tooltip
+              title={`LuckyStats start.gg link: ${user.startgg.handle} doesn't match`}
+            >
+              <Close color="error" />
+            </Tooltip>
+          ))}
+        {startggUser && user && !user.startgg && (
+          <Tooltip title="No LuckyStats start.gg link">
+            <Close color="error" />
+          </Tooltip>
         )}
+      </Stack>
+      <Stack direction="row" alignItems="center">
+        <Stack
+          alignItems="center"
+          justifyContent="center"
+          height="40px"
+          width="40px"
+          flexShrink={0}
+        >
+          {getting ? (
+            <CircularProgress size="24px" />
+          ) : (
+            <IconButton onClick={getUser}>
+              <Refresh />
+            </IconButton>
+          )}
+        </Stack>
         {user ? (
           <Button
             disabled={getting || Boolean(error)}

@@ -29,6 +29,7 @@ import {
   Subdir,
   CallbackServerStatus,
   LuckyStatsUser,
+  StartggUser,
 } from '../common/types';
 
 const electronHandler = {
@@ -261,6 +262,8 @@ const electronHandler = {
     gameData: StartggGame[],
   ): Promise<Set> =>
     ipcRenderer.invoke('reportOfflineModeSet', id, winnerId, isDQ, gameData),
+  getCurrentUser: (): Promise<StartggUser | null> =>
+    ipcRenderer.invoke('getCurrentUser'),
   getTournaments: (): Promise<AdminedTournament[]> =>
     ipcRenderer.invoke('getTournaments'),
   getManualNames: (): Promise<string[]> => ipcRenderer.invoke('getManualNames'),

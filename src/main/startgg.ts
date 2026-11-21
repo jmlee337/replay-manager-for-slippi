@@ -16,6 +16,7 @@ import {
   RendererPool,
   SelectedSetChain,
   Seed,
+  StartggUser,
 } from '../common/types';
 
 let currentTournament: Tournament | undefined;
@@ -179,6 +180,28 @@ async function fetchGql(key: string, query: string, variables: any) {
   }
 
   return json.data;
+}
+
+const GET_CURRENT_USER_QUERY = `
+  query user {
+    currentUser {
+      id
+      player {
+        gamerTag
+      }
+    }
+  }
+`;
+export async function getCurrentUser(key: string): Promise<StartggUser | null> {
+  if (!key) {
+    return null;
+  }
+
+  const data = await fetchGql(key, GET_CURRENT_USER_QUERY, {});
+  return {
+    userId: data.currentUser.id,
+    gamerTag: data.currentUser.player.gamerTag,
+  };
 }
 
 const GET_TOURNAMENTS_QUERY = `

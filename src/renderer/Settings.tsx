@@ -1,6 +1,7 @@
 import {
   CloudDownload,
   ContentCopy,
+  Refresh,
   Settings as SettingsIcon,
 } from '@mui/icons-material';
 import {
@@ -15,6 +16,7 @@ import {
   FormControl,
   FormControlLabel,
   FormLabel,
+  IconButton,
   InputLabel,
   Link,
   MenuItem,
@@ -26,7 +28,7 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
-import { ChangeEvent, useEffect, useMemo, useState } from 'react';
+import { ChangeEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import { lt, valid } from 'semver';
 import LabeledCheckbox from './LabeledCheckbox';
 import {
@@ -34,6 +36,7 @@ import {
   CopyHostFormat,
   EnforcerSetting,
   Mode,
+  StartggUser,
 } from '../common/types';
 import LuckyStatsSettings from './LuckyStatsSettings';
 
@@ -103,6 +106,24 @@ export default function Settings({
   enforcerVersion: string;
   hostFormat: CopyHostFormat;
 }) {
+  const [getttingStartggUser, setGettingStartggUser] = useState(true);
+  const [startggUser, setStartggUser] = useState<StartggUser | null>(null);
+  const [startggUserError, setStartggUserError] = useState('');
+  const getStartggUser = useCallback(async () => {
+    try {
+      setGettingStartggUser(true);
+      setStartggUser(await window.electron.getCurrentUser());
+      setStartggUserError('');
+    } catch (e: unknown) {
+      setStartggUser(null);
+      if (e instanceof Error) {
+        setStartggUserError(e.message);
+      }
+    } finally {
+      setGettingStartggUser(false);
+    }
+  }, []);
+
   const [gotSettings, setGotSettings] = useState(false);
   const [startggApiKey, setStartggApiKey] = useState('');
   const [parryggApiKey, setParryggApiKey] = useState('');
@@ -113,8 +134,10 @@ export default function Settings({
       setStartggApiKey(await startggKeyPromise);
       setParryggApiKey(await parryggKeyPromise);
       setGotSettings(true);
+
+      getStartggUser();
     })();
-  }, []);
+  }, [getStartggUser]);
 
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -169,7 +192,6 @@ export default function Settings({
         onClose={async () => {
           try {
             await Promise.all([
-              window.electron.setStartggKey(startggApiKey),
               window.electron.setParryggKey(parryggApiKey),
               window.electron.setFileNameFormat(fileNameFormat),
               window.electron.setFolderNameFormat(folderNameFormat),
@@ -268,12 +290,14 @@ export default function Settings({
                 </Link>
                 . Keep it private!
               </Typography>
-              <Stack alignItems="center" direction="row" gap="8px">
+              <Stack alignItems="center" direction="row">
                 <TextField
                   fullWidth
                   label="start.gg API key"
-                  onChange={(event) => {
+                  onChange={async (event) => {
                     setStartggApiKey(event.target.value);
+                    await window.electron.setStartggKey(event.target.value);
+                    getStartggUser();
                     setShouldGetTournaments(true);
                   }}
                   size="small"
@@ -281,6 +305,21 @@ export default function Settings({
                   value={startggApiKey}
                   variant="standard"
                 />
+                <Stack
+                  alignItems="center"
+                  justifyContent="center"
+                  height="40px"
+                  width="40px"
+                  flexShrink={0}
+                >
+                  {getttingStartggUser ? (
+                    <CircularProgress size="24px" />
+                  ) : (
+                    <IconButton onClick={getStartggUser}>
+                      <Refresh />
+                    </IconButton>
+                  )}
+                </Stack>
                 <Button
                   disabled={copied}
                   endIcon={copied ? undefined : <ContentCopy />}
@@ -294,6 +333,12 @@ export default function Settings({
                   {copied ? 'Copied!' : 'Copy'}
                 </Button>
               </Stack>
+              {(startggUserError || startggUser) && (
+                <Typography variant="caption">
+                  {startggUserError && `start.gg error: ${startggUserError}`}
+                  {startggUser && `start.gg: ${startggUser.gamerTag}`}
+                </Typography>
+              )}
             </>
           )}
           {mode === Mode.PARRYGG && (
@@ -338,7 +383,7 @@ export default function Settings({
             </>
           )}
           <Stack marginTop="8px">
-            <LuckyStatsSettings />
+            <LuckyStatsSettings startggUser={startggUser} />
             <LabeledCheckbox
               checked={guidedMode}
               label="Use walkthrough mode"
