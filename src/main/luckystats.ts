@@ -98,6 +98,9 @@ export default class LuckyStats {
         },
       );
       if (!response.ok) {
+        if (Math.floor(response.status / 100) === 5) {
+          throw new Error(response.statusText);
+        }
         return null;
       }
 

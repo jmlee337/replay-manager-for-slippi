@@ -4,29 +4,46 @@ import {
   Dialog,
   DialogActions,
   DialogTitle,
+  IconButton,
   Stack,
   Typography,
 } from '@mui/material';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { Refresh } from '@mui/icons-material';
 import { CallbackServerStatus, LuckyStatsUser } from '../common/types';
 
 export default function LuckyStatsSettings() {
   const [open, setOpen] = useState(false);
+  const [error, setError] = useState('');
 
+  const [getting, setGetting] = useState(true);
   const [user, setUser] = useState<LuckyStatsUser | null>(null);
   const [callbackServerStatus, setCallbackServerStatus] = useState(
     CallbackServerStatus.STOPPED,
   );
 
+  const getUser = useCallback(async () => {
+    try {
+      setGetting(true);
+      setUser(await window.electron.getLuckyStatsUser());
+      setError('');
+    } catch (e: unknown) {
+      if (e instanceof Error) {
+        setError(e.message);
+      }
+    } finally {
+      setGetting(false);
+    }
+  }, []);
+
   useEffect(() => {
     (async () => {
-      const userPromise = window.electron.getLuckyStatsUser();
       const callbackServerStatusPromise =
         window.electron.getCallbackServerStatus();
-      setUser(await userPromise);
       setCallbackServerStatus(await callbackServerStatusPromise);
+      getUser();
     })();
-  }, []);
+  }, [getUser]);
 
   useEffect(() => {
     window.electron.onCallbackServerStatus((event, newCallbackServerStatus) => {
@@ -46,32 +63,48 @@ export default function LuckyStatsSettings() {
   }, []);
 
   return (
-    <Stack direction="row" alignItems="center" justifyContent="space-between">
+    <Stack
+      direction="row"
+      alignItems="center"
+      justifyContent="space-between"
+      height="40px"
+    >
       <Typography variant="caption">
-        {user
-          ? `Uploading to LuckyStats as: ${user.displayName}`
-          : 'Upload to LuckyStats'}
+        {error && `LuckyStats error: ${error}`}
+        {!error && user && `Uploading to LuckyStats as: ${user.displayName}`}
+        {!error && !user && 'Upload to LuckyStats'}
       </Typography>
-      {user ? (
-        <Button
-          variant="contained"
-          onClick={() => {
-            window.electron.luckyStatsLogout();
-          }}
-        >
-          Disconnect
-        </Button>
-      ) : (
-        <Button
-          variant="contained"
-          onClick={() => {
-            setOpen(true);
-            window.electron.startCallbackServer();
-          }}
-        >
-          Connect
-        </Button>
-      )}
+      <Stack direction="row" alignItems="center">
+        {getting ? (
+          <CircularProgress size="24px" />
+        ) : (
+          <IconButton onClick={getUser}>
+            <Refresh />
+          </IconButton>
+        )}
+        {user ? (
+          <Button
+            disabled={getting || Boolean(error)}
+            variant="contained"
+            onClick={() => {
+              window.electron.luckyStatsLogout();
+            }}
+          >
+            Disconnect
+          </Button>
+        ) : (
+          <Button
+            disabled={getting || Boolean(error)}
+            variant="contained"
+            onClick={() => {
+              setOpen(true);
+              window.electron.startCallbackServer();
+            }}
+          >
+            Connect
+          </Button>
+        )}
+      </Stack>
       <Dialog
         open={open}
         onClose={() => {
