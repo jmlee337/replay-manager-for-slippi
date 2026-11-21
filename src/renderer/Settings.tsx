@@ -257,10 +257,8 @@ export default function Settings({
           </Stack>
           {mode === Mode.STARTGG && (
             <>
-              <DialogContentText>
-                Get your start.gg API key by clicking “Create new token” in the
-                <br />
-                “Personal Access Tokens” tab of{' '}
+              <Typography variant="caption">
+                Get your start.gg API key by clicking “Create new token” on{' '}
                 <Link
                   href="https://start.gg/admin/profile/developer"
                   target="_blank"
@@ -269,11 +267,11 @@ export default function Settings({
                   this page
                 </Link>
                 . Keep it private!
-              </DialogContentText>
+              </Typography>
               <Stack alignItems="center" direction="row" gap="8px">
                 <TextField
                   fullWidth
-                  label="start.gg API key (Keep it private!)"
+                  label="start.gg API key"
                   onChange={(event) => {
                     setStartggApiKey(event.target.value);
                     setShouldGetTournaments(true);
@@ -300,17 +298,21 @@ export default function Settings({
           )}
           {mode === Mode.PARRYGG && (
             <>
-              <DialogContentText>
-                Get your parry.gg API key from{' '}
-                <Link href="https://parry.gg" target="_blank" rel="noreferrer">
-                  parry.gg
+              <Typography variant="caption">
+                Get your parry.gg API key by clicking “Create API Key” on{' '}
+                <Link
+                  href="https://parry.gg/api-keys"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  this page
                 </Link>
                 . Keep it private!
-              </DialogContentText>
+              </Typography>
               <Stack alignItems="center" direction="row" gap="8px">
                 <TextField
                   fullWidth
-                  label="parry.gg API key (Keep it private!)"
+                  label="parry.gg API key"
                   onChange={(event) => {
                     setParryggApiKey(event.target.value);
                     setShouldGetTournaments(true);
@@ -491,7 +493,7 @@ export default function Settings({
                 </MenuItem>
               </Select>
             </FormControl>
-            <DialogContentText>
+            <Typography variant="caption">
               File/Folder name format placeholders documented{' '}
               <Link
                 href={`https://github.com/jmlee337/replay-manager-for-slippi/blob/${appVersion}/src/docs/format.md`}
@@ -501,7 +503,7 @@ export default function Settings({
                 here
               </Link>
               .
-            </DialogContentText>
+            </Typography>
             <Stack alignItems="end" direction="row" gap="8px">
               <TextField
                 fullWidth
