@@ -107,8 +107,23 @@ const createWindow = async () => {
         : path.join(__dirname, '../../.erb/dll/preload.js'),
     },
   });
+  const loadEnforcerWindow = enforcerWindow === null;
+  if (loadEnforcerWindow) {
+    enforcerWindow = new BrowserWindow({
+      show: false,
+      webPreferences: {
+        preload: app.isPackaged
+          ? path.join(__dirname, 'preload.js')
+          : path.join(__dirname, '../../.erb/dll/preload.js'),
+      },
+    });
+  }
+  setupIPCs(mainWindow, enforcerWindow!, eventEmitter);
 
   mainWindow.loadURL(resolveHtmlPath('index.html'));
+  if (loadEnforcerWindow) {
+    enforcerWindow!.loadURL(resolveHtmlPath('enforcer.html'));
+  }
 
   mainWindow.on('ready-to-show', () => {
     if (!mainWindow) {
@@ -138,20 +153,6 @@ const createWindow = async () => {
     shell.openExternal(edata.url);
     return { action: 'deny' };
   });
-
-  if (enforcerWindow === null) {
-    enforcerWindow = new BrowserWindow({
-      show: false,
-      webPreferences: {
-        preload: app.isPackaged
-          ? path.join(__dirname, 'preload.js')
-          : path.join(__dirname, '../../.erb/dll/preload.js'),
-      },
-    });
-    enforcerWindow.loadURL(resolveHtmlPath('enforcer.html'));
-  }
-
-  setupIPCs(mainWindow, enforcerWindow, eventEmitter);
 };
 
 /**
