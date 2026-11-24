@@ -565,11 +565,27 @@ export default function CopyControls({
           >
             {luckyStatsStatus.queue.length > 0 && (
               <>
-                <CircularProgress
-                  enableTrackSlot
-                  size="24px"
-                  style={{ position: 'absolute', left: 0 }}
-                />
+                {luckyStatsStatus.current &&
+                  (luckyStatsStatus.current.progress ===
+                  luckyStatsStatus.current.size ? (
+                    <CircularProgress
+                      enableTrackSlot
+                      size="24px"
+                      style={{ position: 'absolute', left: 0 }}
+                    />
+                  ) : (
+                    <CircularProgress
+                      enableTrackSlot
+                      size="24px"
+                      style={{ position: 'absolute', left: 0 }}
+                      value={
+                        100 *
+                        (luckyStatsStatus.current.progress /
+                          luckyStatsStatus.current.size)
+                      }
+                    />
+                  ))}
+
                 <Typography
                   variant="caption"
                   style={{

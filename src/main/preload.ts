@@ -323,6 +323,8 @@ const electronHandler = {
     ipcRenderer.invoke('getLuckyStatsStatus'),
   getLuckyStatsUser: (): Promise<LuckyStatsUser | null> =>
     ipcRenderer.invoke('getLuckyStatsUser'),
+  uploadLuckyStatsNext: (): Promise<void> =>
+    ipcRenderer.invoke('uploadLuckyStatsNext'),
   copyToClipboard: (text: string): Promise<void> =>
     ipcRenderer.invoke('copyToClipboard', text),
   getVersion: (): Promise<string> => ipcRenderer.invoke('getVersion'),

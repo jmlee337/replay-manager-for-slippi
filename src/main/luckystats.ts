@@ -1,21 +1,131 @@
+/* eslint-disable max-classes-per-file */
 import { AddressInfo, Server } from 'net';
 import express from 'express';
 import GracefulShutdown from 'http-graceful-shutdown';
 import { BrowserWindow, app, shell } from 'electron';
 import Store from 'electron-store';
-import { createHash, randomBytes } from 'crypto';
-import { mkdirSync } from 'fs';
+import { createHash, randomBytes, randomUUID } from 'crypto';
+import { createReadStream, mkdirSync } from 'fs';
 import DatabaseContstructor, { Database } from 'better-sqlite3';
 import path from 'path';
+import { lstat } from 'fs/promises';
+import { pipeline } from 'stream/promises';
+import { request } from 'https';
 import {
   CallbackServerStatus,
   LuckyFile,
   LuckyFileState,
   LuckyStatsStatus,
   LuckyStatsUser,
+  LuckyStatusStatusCurrent,
 } from '../common/types';
 
 const LOGIN_SCOPES = ['game-data:upload', 'game-data:status'];
+
+class LuckyError extends Error {
+  status: number;
+
+  statusText: string;
+
+  constructor(status: number, statusText: string) {
+    super();
+    this.status = status;
+    this.statusText = statusText;
+  }
+}
+
+async function luckyFetch(
+  accessToken: string,
+  route: string,
+  method: string,
+  body?: any,
+  idempotencyKey?: string,
+) {
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${accessToken}`,
+    'X-App-Id': 'replay-reporter',
+    'Content-Type': 'application/json',
+  };
+  if (idempotencyKey) {
+    headers['Idempotency-Key'] = idempotencyKey;
+  }
+  const response = await fetch(
+    `https://luckystats.gg/api/integrations/v1/${route}`,
+    {
+      method,
+      headers,
+      body: body ? JSON.stringify(body) : null,
+    },
+  );
+  if (!response.ok) {
+    throw new LuckyError(response.status, response.statusText);
+  }
+  return response.json();
+}
+
+async function computeSha256(filePath: string) {
+  const input = createReadStream(filePath);
+  const hash = createHash('sha256');
+
+  // Connect the output of the `input` stream to the input of `hash`
+  // and let Node.js do the streaming
+  await pipeline(input, hash);
+
+  return hash.digest('hex');
+}
+
+/*
+  {
+    "uploadId": "9b26e6f4-2bda-4200-b121-76cad95887f1",
+    "tournamentUploadId": "874bb6a9-32ad-4e08-b0a8-73658329ca07",
+    "setId": "108932232",
+    "revision": "39",
+    "status": "awaiting_upload",
+    "sessionExpiresAt": "2026-11-25T01:28:16.838Z",
+    "linksExpireAt": "2026-11-24T01:43:17.770Z",
+    "files": [
+      {
+        "path": "Bracket WR1 - Seed 6 (Marth) vs Seed 13 (Luigi).zip",
+        "method": "PUT",
+        "url": "https://lucky-stats-slps.s3.us-west-2.amazonaws.com/replay-direct-uploads/21153/integrations/9b26e6f4-2bda-4200-b121-76cad95887f1/0?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Content-Sha256=UNSIGNED-PAYLOAD&X-Amz-Credential=AKIA4HYMSVN2QUCBWUWH%2F20261124%2Fus-west-2%2Fs3%2Faws4_request&X-Amz-Date=20261124T012817Z&X-Amz-Expires=900&X-Amz-Signature=8faeb3dd36afe74352c7abda32b7084f7c86a78250abfa1cd1353c8b4e73a88a&X-Amz-SignedHeaders=content-length%3Bcontent-type%3Bhost%3Bif-none-match%3Bx-amz-checksum-sha256&x-id=PutObject",
+        "headers": {
+          "Content-Type": "application/zip",
+          "Content-Length": "812199",
+          "x-amz-checksum-sha256": "Lecn+umJpLAEpkx9ca48+GMJ/A4YatEwQ2X7EBsrYHI=",
+          "If-None-Match": "*"
+        }
+      }
+    ]
+  }
+*/
+function parseLinks(data: any) {
+  const { uploadId, files } = data;
+  if (
+    !uploadId ||
+    typeof uploadId !== 'string' ||
+    !Array.isArray(files) ||
+    files.length !== 1
+  ) {
+    throw new Error(`bad links response: ${JSON.stringify(data)}`);
+  }
+  const { method, url, headers } = files[0];
+  if (
+    !method ||
+    typeof method !== 'string' ||
+    !url ||
+    typeof url !== 'string' ||
+    !headers ||
+    typeof headers !== 'object' ||
+    Array.isArray(headers) ||
+    Object.getOwnPropertySymbols(headers).length > 0 ||
+    Object.getOwnPropertyNames(headers).some(
+      (prop) => typeof headers[prop] !== 'string',
+    )
+  ) {
+    throw new Error(`bad links response: ${JSON.stringify(data)}`);
+  }
+  return { uploadId, method, url, headers };
+}
 
 export default class LuckyStats {
   private mainWindow: BrowserWindow;
@@ -36,6 +146,8 @@ export default class LuckyStats {
 
   private db: Database | null;
 
+  private current: LuckyStatusStatusCurrent | undefined;
+
   constructor(mainWindow: BrowserWindow) {
     this.mainWindow = mainWindow;
     this.store = new Store<{ luckyStatsAccessToken: string }>();
@@ -46,6 +158,7 @@ export default class LuckyStats {
     this.state = '';
     this.accessTokenToUser = new Map();
     this.db = null;
+    this.current = undefined;
   }
 
   async getUser(
@@ -106,25 +219,19 @@ export default class LuckyStats {
           limits: { maxFiles: 2000, maxBytes: 4294967296, dailyBytes: 21474836480 }
         }
       */
-      const response = await fetch(
-        'https://luckystats.gg/api/integrations/v1/me',
-        {
-          method: 'GET',
-          headers: {
-            Authorization: `Bearer ${accessToken}`,
-            'X-App-Id': 'replay-reporter',
-            'Content-Type': 'application/json',
-          },
-        },
-      );
-      if (!response.ok) {
-        if (Math.floor(response.status / 100) === 5) {
-          throw new Error(response.statusText);
+      let data: any;
+      try {
+        data = await luckyFetch(accessToken, 'me', 'GET');
+      } catch (e: unknown) {
+        if (e instanceof LuckyError) {
+          if (Math.floor(e.status / 100) === 5) {
+            throw new Error(e.statusText);
+          }
+          return null;
         }
-        return null;
+        throw e;
       }
 
-      const data = await response.json();
       const displayName = data?.user?.displayName;
       const userId = data?.user?.id;
       if (
@@ -165,14 +272,13 @@ export default class LuckyStats {
     return {
       connected: Boolean(await this.getUser()),
       queue: await this.getQueue(),
+      current: this.current,
     };
   }
 
   private async updateStatus() {
-    this.mainWindow.webContents.send(
-      'luckyStatsStatus',
-      await this.getStatus(),
-    );
+    const status = await this.getStatus();
+    this.mainWindow.webContents.send('luckyStatsStatus', status);
   }
 
   private updateAccessTokenAndUser(
@@ -467,5 +573,163 @@ export default class LuckyStats {
       });
     })();
     await this.updateStatus();
+  }
+
+  private async updateCurrent(current: LuckyStatusStatusCurrent | undefined) {
+    this.current = current;
+    await this.updateStatus();
+  }
+
+  private putS3(
+    file: LuckyFile,
+    url: string,
+    method: string,
+    headers: any,
+    size: number,
+  ) {
+    return new Promise<void>((resolve, reject) => {
+      let progress = 0;
+      const input = createReadStream(path.join(file.dirname, file.basename));
+      const req = request(url, { method, headers }, (res) => {
+        res.resume();
+        const statusCode = res.statusCode ?? 0;
+        if ((statusCode >= 200 && statusCode < 300) || statusCode === 412) {
+          resolve();
+        } else {
+          reject();
+        }
+      });
+      req.on('close', () => {
+        input.destroy();
+      });
+      input.on('error', () => {
+        req.destroy();
+        reject();
+      });
+      input.on('data', (chunk) => {
+        progress += chunk.length;
+        this.updateCurrent({
+          file,
+          progress,
+          size,
+        });
+      });
+      input.pipe(req);
+    });
+  }
+
+  async upload(luckyFile: LuckyFile) {
+    await this.updateCurrent({
+      file: luckyFile,
+      progress: 0,
+      size: 0,
+    });
+
+    if (
+      luckyFile.state === LuckyFileState.APPROVE ||
+      luckyFile.state === LuckyFileState.UPLOAD
+    ) {
+      const filePath = path.join(luckyFile.dirname, luckyFile.basename);
+      const { size } = await lstat(filePath);
+      await this.updateCurrent({
+        file: luckyFile,
+        progress: 0,
+        size,
+      });
+
+      let method: string = '';
+      let url: string = '';
+      let headers: any = {};
+      if (luckyFile.state === LuckyFileState.APPROVE) {
+        const sha256 = await computeSha256(filePath);
+        const data = await luckyFetch(
+          this.accessToken,
+          'uploads',
+          'POST',
+          {
+            tournament: luckyFile.tournamentId,
+            setId: luckyFile.setId,
+            files: [
+              {
+                path: luckyFile.basename,
+                size,
+                sha256,
+              },
+            ],
+          },
+          randomUUID(),
+        );
+        ({
+          uploadId: luckyFile.uploadId,
+          method,
+          url,
+          headers,
+        } = parseLinks(data));
+
+        this.getDb()
+          .prepare(
+            'UPDATE files SET state = @state, uploadId = @uploadId WHERE id = @id',
+          )
+          .run({
+            state: LuckyFileState.UPLOAD,
+            uploadId: luckyFile.uploadId,
+            id: luckyFile.id,
+          });
+      } else {
+        // LuckyFileState.UPLOAD
+        try {
+          const data = await luckyFetch(
+            this.accessToken,
+            `uploads/${luckyFile.uploadId}/links`,
+            'POST',
+          );
+          ({ method, url, headers } = parseLinks(data));
+        } catch (e: unknown) {
+          if (e instanceof LuckyError && e.status === 410) {
+            this.getDb()
+              .prepare(
+                'UPDATE files SET state = @state, uploadId = @uploadId WHERE id = @id',
+              )
+              .run({
+                state: LuckyFileState.APPROVE,
+                uploadId: '',
+                id: luckyFile.id,
+              });
+          }
+          throw e;
+        }
+      }
+      await this.putS3(luckyFile, url, method, headers, size);
+      this.getDb()
+        .prepare('UPDATE files SET state = @state WHERE id = @id')
+        .run({ state: LuckyFileState.HANDOFF, id: luckyFile.id });
+    }
+
+    const data = await luckyFetch(
+      this.accessToken,
+      `uploads/${luckyFile.uploadId}/complete`,
+      'POST',
+    );
+    if (data.handoffAccepted !== true) {
+      throw new Error();
+    }
+
+    this.getDb()
+      .prepare('DELETE FROM files WHERE id = @id')
+      .run({ id: luckyFile.id });
+    this.updateCurrent(undefined);
+  }
+
+  async testUpload() {
+    const files = await this.getQueue();
+    try {
+      await this.upload(files[0]);
+    } catch (e: unknown) {
+      if (e instanceof LuckyError) {
+        console.log(`${e.status}: ${e.statusText}`);
+      } else {
+        console.log(e);
+      }
+    }
   }
 }

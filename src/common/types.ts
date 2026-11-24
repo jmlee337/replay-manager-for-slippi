@@ -602,9 +602,16 @@ export type LuckyFile = {
   uploadId: string;
 };
 
+export type LuckyStatusStatusCurrent = {
+  file: LuckyFile;
+  progress: number;
+  size: number;
+};
+
 export type LuckyStatsStatus = {
   connected: boolean;
   queue: LuckyFile[];
+  current?: LuckyStatusStatusCurrent;
 };
 
 export type StartggUser = {

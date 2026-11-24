@@ -1741,6 +1741,9 @@ export default function setupIPCs(
   ipcMain.removeHandler('getLuckyStatsUser');
   ipcMain.handle('getLuckyStatsUser', () => luckyStats.getUser());
 
+  ipcMain.removeHandler('uploadLuckyStatsNext');
+  ipcMain.handle('uploadLuckyStatsNext', () => luckyStats.testUpload());
+
   ipcMain.removeHandler('copyToClipboard');
   ipcMain.handle('copyToClipboard', (event, text: string) => {
     clipboard.writeText(text);
