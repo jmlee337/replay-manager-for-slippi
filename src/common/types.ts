@@ -594,7 +594,7 @@ export enum LuckyFileState {
 export type LuckyFile = {
   id: number;
   luckyStatsUserId: string;
-  tournamentId: string;
+  tournament: string;
   setId: string;
   dirname: string;
   basename: string;

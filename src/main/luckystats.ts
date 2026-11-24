@@ -500,7 +500,7 @@ export default class LuckyStats {
           `CREATE TABLE IF NOT EXISTS files (
             id INTEGER PRIMARY KEY,
             luckyStatsUserId TEXT,
-            tournamentId TEXT,
+            tournament TEXT,
             setId TEXT,
             dirname TEXT,
             basename TEXT,
@@ -554,7 +554,7 @@ export default class LuckyStats {
         db.prepare(
           `INSERT INTO files (
             luckyStatsUserId,
-            tournamentId,
+            tournament,
             setId,
             dirname,
             basename,
@@ -562,7 +562,7 @@ export default class LuckyStats {
             uploadId
           ) values (
             @luckyStatsUserId,
-            @tournamentId,
+            @tournament,
             @setId,
             @dirname,
             @basename,
@@ -647,7 +647,7 @@ export default class LuckyStats {
           'uploads',
           'POST',
           {
-            tournament: luckyFile.tournamentId,
+            tournament: luckyFile.tournament,
             setId: luckyFile.setId,
             files: [
               {

@@ -666,31 +666,31 @@ export default function setupIPCs(
           setId = contextInternalSetId;
         }
 
-        let tournamentId = '';
+        let tournament = '';
         if (mode === Mode.STARTGG) {
           const currentStartggTournament = getCurrentTournament();
           if (!currentStartggTournament) {
             return;
           }
-          tournamentId = `tournament/${currentStartggTournament.slug}`;
+          tournament = `tournament/${currentStartggTournament.slug}`;
         } else if (mode === Mode.PARRYGG) {
           const currentParryggTournament = getCurrentParryggTournament();
           if (!currentParryggTournament) {
             return;
           }
-          tournamentId = `parry:${currentParryggTournament.id}`;
+          tournament = `parry:${currentParryggTournament.id}`;
         } else if (mode === Mode.OFFLINE_MODE) {
           const currentOfflineModeTournamentSlug =
             getCurrentOfflineModeTournament().slug;
           if (!currentOfflineModeTournamentSlug) {
             return;
           }
-          tournamentId = `tournament/${currentOfflineModeTournamentSlug}`;
+          tournament = `tournament/${currentOfflineModeTournamentSlug}`;
         }
         await luckyStats.enqueue(
           retBasenames.map((basename) => ({
             setId,
-            tournamentId,
+            tournament,
             dirname: copyDir,
             basename,
           })),
