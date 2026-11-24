@@ -432,6 +432,7 @@ export default function CopyControls({
 }) {
   const [luckyStatsStatus, setLuckyStatsStatus] = useState<LuckyStatsStatus>({
     connected: false,
+    queue: [],
   });
   useEffect(() => {
     (async () => {
@@ -443,7 +444,21 @@ export default function CopyControls({
       setLuckyStatsStatus(newLuckyStatsStatus);
     });
   }, []);
+  const luckyStatsEnabled = useMemo(
+    () => luckyStatsStatus.connected && copySettings.output === Output.ZIP,
+    [copySettings.output, luckyStatsStatus.connected],
+  );
+  const luckyStatsDisabledReason = useMemo(() => {
+    if (!luckyStatsStatus.connected) {
+      return 'Connect to LuckyStats for automatic uploads';
+    }
+    if (copySettings.output !== Output.ZIP) {
+      return 'Set output to ZIP folder to upload to LuckyStats';
+    }
+    return '';
+  }, [copySettings.output, luckyStatsStatus.connected]);
 
+  const [luckyStatusOpen, setLuckyStatusOpen] = useState(false);
   const [hosting, setHosting] = useState(false);
   const [copySettingsOpen, setCopySettingsOpen] = useState(elevateSettings);
   const [copyToastOpen, setCopyToastOpen] = useState(false);
@@ -543,19 +558,83 @@ export default function CopyControls({
             }}
             open={errorDialogOpen}
           />
-          {luckyStatsStatus.connected ? (
-            <Tooltip title="Uploading to LuckyStats">
-              <IconButton>
-                <FileUpload />
-              </IconButton>
-            </Tooltip>
-          ) : (
-            <Tooltip title="Connect to LuckyStats for automatic uploads">
-              <FileUploadOff
-                sx={{ color: (theme) => theme.palette.text.disabled }}
-              />
-            </Tooltip>
-          )}
+          <Stack
+            direction="row"
+            alignItems="center"
+            style={{ position: 'relative' }}
+          >
+            {luckyStatsStatus.queue.length > 0 && (
+              <>
+                <CircularProgress
+                  enableTrackSlot
+                  size="24px"
+                  style={{ position: 'absolute', left: 0 }}
+                />
+                <Typography
+                  variant="caption"
+                  style={{
+                    width: '24px',
+                    lineHeight: '24px',
+                    textAlign: 'center',
+                  }}
+                >
+                  {luckyStatsStatus.queue.length}
+                </Typography>
+              </>
+            )}
+            <Stack
+              alignItems="center"
+              justifyContent="center"
+              height="40px"
+              width="40px"
+              flexShrink={0}
+            >
+              {luckyStatsEnabled ? (
+                <Tooltip title="Uploading to LuckyStats">
+                  <IconButton
+                    onClick={() => {
+                      setLuckyStatusOpen(true);
+                    }}
+                  >
+                    <FileUpload />
+                  </IconButton>
+                </Tooltip>
+              ) : (
+                <Tooltip title={luckyStatsDisabledReason}>
+                  <FileUploadOff
+                    sx={{ color: (theme) => theme.palette.text.disabled }}
+                  />
+                </Tooltip>
+              )}
+            </Stack>
+          </Stack>
+          <Dialog
+            open={luckyStatusOpen}
+            onClose={() => {
+              setLuckyStatusOpen(false);
+            }}
+          >
+            <DialogTitle>LuckyStatus Upload Queue</DialogTitle>
+            <DialogContent>
+              {luckyStatsStatus.queue.length > 0 ? (
+                <List disablePadding>
+                  {luckyStatsStatus.queue.map((file) => (
+                    <ListItem key={file.id} disablePadding>
+                      <ListItemText disableTypography>
+                        <Typography variant="caption">
+                          {file.basename}
+                        </Typography>
+                      </ListItemText>
+                    </ListItem>
+                  ))}
+                </List>
+              ) : (
+                <DialogContentText>
+                  No replays left to upload!
+                </DialogContentText>
+              )}
+            </DialogContent>
+          </Dialog>
           <Button
             variant="text"
             onClick={() => {

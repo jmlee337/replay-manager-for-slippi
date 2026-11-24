@@ -1,11 +1,16 @@
 import { AddressInfo, Server } from 'net';
 import express from 'express';
 import GracefulShutdown from 'http-graceful-shutdown';
-import { BrowserWindow, shell } from 'electron';
+import { BrowserWindow, app, shell } from 'electron';
 import Store from 'electron-store';
 import { createHash, randomBytes } from 'crypto';
+import { mkdirSync } from 'fs';
+import DatabaseContstructor, { Database } from 'better-sqlite3';
+import path from 'path';
 import {
   CallbackServerStatus,
+  LuckyFile,
+  LuckyFileState,
   LuckyStatsStatus,
   LuckyStatsUser,
 } from '../common/types';
@@ -29,6 +34,8 @@ export default class LuckyStats {
 
   private accessTokenToUser: Map<string, LuckyStatsUser>;
 
+  private db: Database | null;
+
   constructor(mainWindow: BrowserWindow) {
     this.mainWindow = mainWindow;
     this.store = new Store<{ luckyStatsAccessToken: string }>();
@@ -38,6 +45,7 @@ export default class LuckyStats {
     this.challenge = '';
     this.state = '';
     this.accessTokenToUser = new Map();
+    this.db = null;
   }
 
   async getUser(
@@ -118,7 +126,13 @@ export default class LuckyStats {
 
       const data = await response.json();
       const displayName = data?.user?.displayName;
-      if (!displayName || typeof displayName !== 'string') {
+      const userId = data?.user?.id;
+      if (
+        !displayName ||
+        typeof displayName !== 'string' ||
+        !userId ||
+        typeof userId !== 'string'
+      ) {
         return null;
       }
 
@@ -126,6 +140,7 @@ export default class LuckyStats {
       const startggHandle = data?.startgg?.handle;
       const parryggAccounts = data?.parrygg?.accounts;
       const user: LuckyStatsUser = {
+        userId,
         displayName,
         startgg:
           startggUserId &&
@@ -149,6 +164,7 @@ export default class LuckyStats {
   async getStatus(): Promise<LuckyStatsStatus> {
     return {
       connected: Boolean(await this.getUser()),
+      queue: await this.getQueue(),
     };
   }
 
@@ -220,8 +236,8 @@ export default class LuckyStats {
     }
 
     this.updateCallbackServerStatus(CallbackServerStatus.STARTING);
-    const app = express();
-    this.server = app.listen(async () => {
+    const expressApp = express();
+    this.server = expressApp.listen(async () => {
       if (!this.server) {
         throw new Error('unreachable');
       }
@@ -233,7 +249,7 @@ export default class LuckyStats {
     this.state = randomBytes(32).toString('base64url');
     const verifier = randomBytes(32).toString('base64url');
     this.challenge = createHash('sha256').update(verifier).digest('base64url');
-    app.get('/lucky-stats/callback', async (req, res) => {
+    expressApp.get('/lucky-stats/callback', async (req, res) => {
       const { code, error, state } = req.query;
       if (
         error ||
@@ -363,5 +379,93 @@ export default class LuckyStats {
 
   logout() {
     this.updateAccessTokenAndUser('', null);
+  }
+
+  private getDb() {
+    if (!this.db) {
+      const userDataPath = app.getPath('userData');
+      mkdirSync(userDataPath, { recursive: true });
+      this.db = new DatabaseContstructor(
+        path.join(userDataPath, 'replayreporter.sqlite3'),
+      );
+      this.db.pragma('journal_mode = WAL');
+      this.db
+        .prepare(
+          `CREATE TABLE IF NOT EXISTS files (
+            id INTEGER PRIMARY KEY,
+            luckyStatsUserId TEXT,
+            tournamentId TEXT,
+            setId TEXT,
+            dirname TEXT,
+            basename TEXT,
+            state INTEGER,
+            uploadId TEXT
+          )`,
+        )
+        .run();
+    }
+    return this.db;
+  }
+
+  async getQueue() {
+    if (!this.accessToken) {
+      return [];
+    }
+
+    const user = await this.getUser();
+    if (!user) {
+      return [];
+    }
+
+    const luckyFiles = this.getDb()
+      .prepare('SELECT * FROM files WHERE luckyStatsUserId = @userId')
+      .all({ userId: user.userId }) as LuckyFile[];
+    return luckyFiles;
+  }
+
+  async enqueue(
+    files: Omit<LuckyFile, 'id' | 'luckyStatsUserId' | 'state' | 'uploadId'>[],
+  ) {
+    if (!this.accessToken) {
+      return;
+    }
+
+    const user = await this.getUser();
+    if (!user) {
+      return;
+    }
+
+    const luckyStatsUserId = user.userId;
+    const db = this.getDb();
+    db.transaction(() => {
+      files.forEach((file) => {
+        const luckyFile: Omit<LuckyFile, 'id'> = {
+          ...file,
+          luckyStatsUserId,
+          state: LuckyFileState.APPROVE,
+          uploadId: '',
+        };
+        db.prepare(
+          `INSERT INTO files (
+            luckyStatsUserId,
+            tournamentId,
+            setId,
+            dirname,
+            basename,
+            state,
+            uploadId
+          ) values (
+            @luckyStatsUserId,
+            @tournamentId,
+            @setId,
+            @dirname,
+            @basename,
+            @state,
+            @uploadId
+          )`,
+        ).run(luckyFile);
+      });
+    })();
+    await this.updateStatus();
   }
 }

@@ -611,6 +611,7 @@ export default function setupIPCs(
     return { ...retReplays, replayLoadCount: currentReplayLoadCount };
   });
 
+  const luckyStats = new LuckyStats(mainWindow);
   ipcMain.removeHandler('writeReplays');
   ipcMain.handle(
     'writeReplays',
@@ -629,7 +630,7 @@ export default function setupIPCs(
         throw new Error('copy dir not set');
       }
 
-      return writeReplays(
+      const retBasenames = await writeReplays(
         copyDir,
         host,
         fileNames,
@@ -640,6 +641,61 @@ export default function setupIPCs(
         writeDisplayNames,
         context,
       );
+      if (
+        output === Output.ZIP &&
+        context?.startgg?.set &&
+        (mode === Mode.STARTGG ||
+          mode === Mode.PARRYGG ||
+          mode === Mode.OFFLINE_MODE)
+      ) {
+        let setId = '';
+        if (mode === Mode.STARTGG || mode === Mode.OFFLINE_MODE) {
+          const contextSetId = context.startgg.set.id;
+          if (!contextSetId) {
+            return;
+          }
+          setId = contextSetId.toString();
+        } else if (mode === Mode.PARRYGG) {
+          const contextInternalSetId = context.startgg.set.internalId;
+          if (
+            !contextInternalSetId ||
+            typeof contextInternalSetId !== 'string'
+          ) {
+            return;
+          }
+          setId = contextInternalSetId;
+        }
+
+        let tournamentId = '';
+        if (mode === Mode.STARTGG) {
+          const currentStartggTournament = getCurrentTournament();
+          if (!currentStartggTournament) {
+            return;
+          }
+          tournamentId = `tournament/${currentStartggTournament.slug}`;
+        } else if (mode === Mode.PARRYGG) {
+          const currentParryggTournament = getCurrentParryggTournament();
+          if (!currentParryggTournament) {
+            return;
+          }
+          tournamentId = `parry:${currentParryggTournament.id}`;
+        } else if (mode === Mode.OFFLINE_MODE) {
+          const currentOfflineModeTournamentSlug =
+            getCurrentOfflineModeTournament().slug;
+          if (!currentOfflineModeTournamentSlug) {
+            return;
+          }
+          tournamentId = `tournament/${currentOfflineModeTournamentSlug}`;
+        }
+        await luckyStats.enqueue(
+          retBasenames.map((basename) => ({
+            setId,
+            tournamentId,
+            dirname: copyDir,
+            basename,
+          })),
+        );
+      }
     },
   );
 
@@ -1662,7 +1718,6 @@ export default function setupIPCs(
     },
   );
 
-  const luckyStats = new LuckyStats(mainWindow);
   ipcMain.removeHandler('getCallbackServerStatus');
   ipcMain.handle('getCallbackServerStatus', () =>
     luckyStats.getCallbackServerStatus(),

@@ -577,6 +577,7 @@ export enum CallbackServerStatus {
 
 export type LuckyStatsUser = {
   displayName: string;
+  userId: string;
   startgg?: {
     userId: string;
     handle: string;
@@ -584,8 +585,26 @@ export type LuckyStatsUser = {
   parrygg: { userId: string; gamerTag: string }[];
 };
 
+export enum LuckyFileState {
+  APPROVE = 1,
+  UPLOAD = 2,
+  HANDOFF = 3,
+}
+
+export type LuckyFile = {
+  id: number;
+  luckyStatsUserId: string;
+  tournamentId: string;
+  setId: string;
+  dirname: string;
+  basename: string;
+  state: LuckyFileState;
+  uploadId: string;
+};
+
 export type LuckyStatsStatus = {
   connected: boolean;
+  queue: LuckyFile[];
 };
 
 export type StartggUser = {

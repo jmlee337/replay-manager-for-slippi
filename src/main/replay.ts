@@ -8,7 +8,7 @@ import {
   stat,
   readFile,
 } from 'fs/promises';
-import path, { join } from 'path';
+import path from 'path';
 import iconv from 'iconv-lite';
 import sanitize from 'sanitize-filename';
 import { ZipFile } from 'yazl';
@@ -173,7 +173,7 @@ export async function getReplaysInDir(dir: string): Promise<{
     .filter((dirent) => dirent.isFile() && dirent.name.endsWith('.slp'))
     .map(async (dirent): Promise<Replay | InvalidReplay> => {
       const fileName = dirent.name;
-      const filePath = join(dir, fileName);
+      const filePath = path.join(dir, fileName);
 
       let fileHandle;
       try {
@@ -701,7 +701,7 @@ export async function writeReplays(
   const sanitizedFileNames = fileNames.map((fileName) => sanitize(fileName));
   const sanitizedSubdir = sanitize(subdir);
 
-  let writeDir = join(dir, sanitizedSubdir);
+  let writeDir = path.join(dir, sanitizedSubdir);
   if (!sanitizedSubdir && (output === Output.FOLDER || output === Output.ZIP)) {
     throw new Error('subdir');
   }
@@ -732,20 +732,23 @@ export async function writeReplays(
         });
       } else {
         await writeFile(
-          join(writeDir, 'context.json'),
+          path.join(writeDir, 'context.json'),
           JSON.stringify(context),
         );
       }
     }
   }
 
+  let retBasenames: string[] = [];
   const replayFilePromises = replays.map(async (replay, i) => {
     const readReplay = await open(replay.filePath);
 
     let replayBuffer = Buffer.from([]);
     const fileName = sanitizedFileNames[i] ?? replay.fileName;
+    const replayFileFullPath = path.join(writeDir, fileName);
     const replayFile =
-      output !== Output.ZIP ? await open(join(writeDir, fileName), 'w') : null;
+      output !== Output.ZIP ? await open(replayFileFullPath, 'w') : null;
+    retBasenames.push(path.relative(dir, replayFileFullPath));
 
     try {
       // raw element
@@ -936,8 +939,11 @@ export async function writeReplays(
     if (isRemote) {
       promises.push(writeZip(sanitizedSubdir, zipBuffer));
     }
+    retBasenames = [];
     if (dir) {
-      promises.push(writeFile(`${writeDir}.zip`, zipBuffer));
+      const zipFullPath = `${writeDir}.zip`;
+      promises.push(writeFile(zipFullPath, zipBuffer));
+      retBasenames.push(path.basename(zipFullPath));
     }
     const rejections = (await Promise.allSettled(promises)).filter(
       (result) => result.status === 'rejected',
@@ -947,7 +953,9 @@ export async function writeReplays(
         rejections.map((rejection) => rejection.reason).join(', '),
       );
     }
+    return retBasenames;
   }
+  return retBasenames;
 }
 
 export async function getReportedSubdirs(copyDir: string) {
