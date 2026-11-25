@@ -362,7 +362,7 @@ export default class LuckyStats {
             } else if (data.error === 'invalid_client') {
               message = 'Lucky Stats has disabled this app connection';
             } else {
-              throw new Error();
+              message = `Unexpected LuckyStats error: ${data.error}`;
             }
           } catch {
             message = 'Login could not be completed. Please try again';
@@ -382,11 +382,13 @@ export default class LuckyStats {
             !/^l7u_[a-f0-9]{64}$/.test(accessToken) ||
             typeof scope !== 'string'
           ) {
-            throw new Error();
+            res.status(400).send('Invalid token response. Please try again');
+            return;
           }
           const scopes = new Set(scope.split(' '));
           if (LOGIN_SCOPES.some((loginScope) => !scopes.has(loginScope))) {
-            throw new Error();
+            res.status(400).send('Invalid scopes response. Please try again');
+            return;
           }
 
           const newUser = await this.getUser(accessToken);
@@ -564,7 +566,7 @@ export default class LuckyStats {
         if ((statusCode >= 200 && statusCode < 300) || statusCode === 412) {
           resolve();
         } else {
-          reject();
+          reject(new LuckyError(statusCode, res.statusMessage ?? ''));
         }
       });
       req.on('close', () => {
@@ -572,7 +574,7 @@ export default class LuckyStats {
       });
       input.on('error', () => {
         req.destroy();
-        reject();
+        reject(new Error('Queued game data could not be read'));
       });
       input.on('data', (chunk) => {
         progress += chunk.length;
@@ -623,10 +625,6 @@ export default class LuckyStats {
     }
   */
   private async getTournamentUpload(id: string) {
-    if (!this.accessToken) {
-      throw new Error();
-    }
-
     const data = await luckyFetch(this.accessToken, `tournaments/${id}`, 'GET');
     return data;
   }
@@ -654,14 +652,14 @@ export default class LuckyStats {
           const { imports } = await this.getTournamentUpload(
             dbTournamentUpload.id,
           );
-          const importRunIds = Array.isArray(imports)
-            ? imports.map(({ importRunId }) => {
-                if (!importRunId || typeof importRunId !== 'string') {
-                  throw new Error();
-                }
-                return importRunId;
-              })
-            : [];
+          const importRunIds =
+            Array.isArray(imports) &&
+            imports.every(
+              ({ importRunId }) =>
+                importRunId && typeof importRunId === 'string',
+            )
+              ? imports.map(({ importRunId }) => importRunId)
+              : [];
           return {
             ...dbTournamentUpload,
             importRunIds,
@@ -715,12 +713,12 @@ export default class LuckyStats {
   */
   async completeTournamentUpload(id: string) {
     if (!this.accessToken) {
-      throw new Error();
+      throw new Error('Must connect to LuckyStats');
     }
 
     const { collectionVersion } = await this.getTournamentUpload(id);
     if (!Number.isInteger(collectionVersion)) {
-      throw new Error();
+      throw new Error(`Invalid collectionVersion: ${collectionVersion}`);
     }
 
     await luckyFetch(this.accessToken, `tournaments/${id}/complete`, 'POST', {
@@ -785,9 +783,23 @@ export default class LuckyStats {
     return { uploadId, method, url, headers };
   }
 
+  private maybeHandle410(e: unknown, luckyFile: LuckyFile) {
+    if (e instanceof LuckyError && e.status === 410) {
+      this.getDb()
+        .prepare(
+          'UPDATE files SET state = @state, uploadId = @uploadId WHERE id = @id',
+        )
+        .run({
+          state: LuckyFileState.APPROVE,
+          uploadId: '',
+          id: luckyFile.id,
+        });
+    }
+  }
+
   async upload(luckyFile: LuckyFile) {
     if (!this.accessToken) {
-      throw new Error();
+      throw new Error('Must connect to LuckyStats');
     }
 
     await this.updateCurrent({
@@ -859,37 +871,38 @@ export default class LuckyStats {
             luckyFile.tournamentName,
           ));
         } catch (e: unknown) {
-          if (e instanceof LuckyError && e.status === 410) {
-            this.getDb()
-              .prepare(
-                'UPDATE files SET state = @state, uploadId = @uploadId WHERE id = @id',
-              )
-              .run({
-                state: LuckyFileState.APPROVE,
-                uploadId: '',
-                id: luckyFile.id,
-              });
-          }
+          this.maybeHandle410(e, luckyFile);
           throw e;
         }
       }
+      // we don't need to catch S3 403 cuz we will always use a fresh link
       await this.putS3(luckyFile, url, method, headers, size);
       this.getDb()
         .prepare('UPDATE files SET state = @state WHERE id = @id')
         .run({ state: LuckyFileState.HANDOFF, id: luckyFile.id });
     }
 
-    const { handoffAccepted, tournamentUploadId } = await luckyFetch(
-      this.accessToken,
-      `uploads/${luckyFile.uploadId}/complete`,
-      'POST',
-    );
+    let completeData: any | undefined;
+    try {
+      completeData = await luckyFetch(
+        this.accessToken,
+        `uploads/${luckyFile.uploadId}/complete`,
+        'POST',
+      );
+    } catch (e: unknown) {
+      this.maybeHandle410(e, luckyFile);
+      throw e;
+    }
+
+    const { handoffAccepted, tournamentUploadId } = completeData;
     if (
       handoffAccepted !== true ||
       !tournamentUploadId ||
       typeof tournamentUploadId !== 'string'
     ) {
-      throw new Error();
+      throw new Error(
+        `invalid complete response: ${JSON.stringify(completeData)}`,
+      );
     }
 
     this.addTournamentUpload(tournamentUploadId, luckyFile.tournamentName);
