@@ -461,8 +461,7 @@ export default class LuckyStats {
             dirname TEXT,
             basename TEXT,
             state INTEGER,
-            uploadId TEXT,
-            last INTEGER
+            uploadId TEXT
           )`,
         )
         .run();
@@ -526,8 +525,7 @@ export default class LuckyStats {
             dirname,
             basename,
             state,
-            uploadId,
-            last
+            uploadId
           ) values (
             @luckyStatsUserId,
             @tournament,
@@ -536,8 +534,7 @@ export default class LuckyStats {
             @dirname,
             @basename,
             @state,
-            @uploadId,
-            @last
+            @uploadId
           )`,
         ).run(luckyFile);
       });
