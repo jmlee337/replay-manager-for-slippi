@@ -585,6 +585,13 @@ export type LuckyStatsUser = {
   parrygg: { userId: string; gamerTag: string }[];
 };
 
+export type RendererLuckyStatsTournamentUpload = {
+  id: string;
+  luckyStatsUserId: string;
+  name: string;
+  importRunIds: string[];
+};
+
 export enum LuckyFileState {
   APPROVE = 1,
   UPLOAD = 2,
@@ -595,11 +602,13 @@ export type LuckyFile = {
   id: number;
   luckyStatsUserId: string;
   tournament: string;
+  tournamentName: string;
   setId: string;
   dirname: string;
   basename: string;
   state: LuckyFileState;
   uploadId: string;
+  last: 0 | 1;
 };
 
 export type LuckyStatusStatusCurrent = {

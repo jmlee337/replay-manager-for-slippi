@@ -2,8 +2,6 @@ import {
   BrowserUpdated,
   Close,
   ContentCopy,
-  FileUpload,
-  FileUploadOff,
   FolderOpen,
   Router,
 } from '@mui/icons-material';
@@ -38,11 +36,11 @@ import {
   CopyHostOrClient,
   CopyHostFormat,
   GuideState,
-  LuckyStatsStatus,
 } from '../common/types';
 import ErrorDialog from './ErrorDialog';
 import LabeledCheckbox from './LabeledCheckbox';
 import { setWindowEventListener, WindowEvent } from './setWindowEventListener';
+import LuckyStatsDialog from './LuckyStatsDialog';
 
 function ClientsDialog({
   disabled,
@@ -430,35 +428,6 @@ export default function CopyControls({
   guideState: GuideState;
   setGuideBackdropOpen: (backdropOpen: boolean) => void;
 }) {
-  const [luckyStatsStatus, setLuckyStatsStatus] = useState<LuckyStatsStatus>({
-    connected: false,
-    queue: [],
-  });
-  useEffect(() => {
-    (async () => {
-      setLuckyStatsStatus(await window.electron.getLuckyStatsStatus());
-    })();
-  }, []);
-  useEffect(() => {
-    window.electron.onLuckyStatsStatus((event, newLuckyStatsStatus) => {
-      setLuckyStatsStatus(newLuckyStatsStatus);
-    });
-  }, []);
-  const luckyStatsEnabled = useMemo(
-    () => luckyStatsStatus.connected && copySettings.output === Output.ZIP,
-    [copySettings.output, luckyStatsStatus.connected],
-  );
-  const luckyStatsDisabledReason = useMemo(() => {
-    if (!luckyStatsStatus.connected) {
-      return 'Connect to LuckyStats for automatic uploads';
-    }
-    if (copySettings.output !== Output.ZIP) {
-      return 'Set output to ZIP folder to upload to LuckyStats';
-    }
-    return '';
-  }, [copySettings.output, luckyStatsStatus.connected]);
-
-  const [luckyStatusOpen, setLuckyStatusOpen] = useState(false);
   const [hosting, setHosting] = useState(false);
   const [copySettingsOpen, setCopySettingsOpen] = useState(elevateSettings);
   const [copyToastOpen, setCopyToastOpen] = useState(false);
@@ -558,99 +527,7 @@ export default function CopyControls({
             }}
             open={errorDialogOpen}
           />
-          <Stack
-            direction="row"
-            alignItems="center"
-            style={{ position: 'relative' }}
-          >
-            {luckyStatsStatus.queue.length > 0 && (
-              <>
-                {luckyStatsStatus.current &&
-                  (luckyStatsStatus.current.progress ===
-                  luckyStatsStatus.current.size ? (
-                    <CircularProgress
-                      enableTrackSlot
-                      size="24px"
-                      style={{ position: 'absolute', left: 0 }}
-                    />
-                  ) : (
-                    <CircularProgress
-                      enableTrackSlot
-                      size="24px"
-                      style={{ position: 'absolute', left: 0 }}
-                      value={
-                        100 *
-                        (luckyStatsStatus.current.progress /
-                          luckyStatsStatus.current.size)
-                      }
-                    />
-                  ))}
-
-                <Typography
-                  variant="caption"
-                  style={{
-                    width: '24px',
-                    lineHeight: '24px',
-                    textAlign: 'center',
-                  }}
-                >
-                  {luckyStatsStatus.queue.length}
-                </Typography>
-              </>
-            )}
-            <Stack
-              alignItems="center"
-              justifyContent="center"
-              height="40px"
-              width="40px"
-              flexShrink={0}
-            >
-              {luckyStatsEnabled ? (
-                <Tooltip title="Uploading to LuckyStats">
-                  <IconButton
-                    onClick={() => {
-                      setLuckyStatusOpen(true);
-                    }}
-                  >
-                    <FileUpload />
-                  </IconButton>
-                </Tooltip>
-              ) : (
-                <Tooltip title={luckyStatsDisabledReason}>
-                  <FileUploadOff
-                    sx={{ color: (theme) => theme.palette.text.disabled }}
-                  />
-                </Tooltip>
-              )}
-            </Stack>
-          </Stack>
-          <Dialog
-            open={luckyStatusOpen}
-            onClose={() => {
-              setLuckyStatusOpen(false);
-            }}
-          >
-            <DialogTitle>LuckyStatus Upload Queue</DialogTitle>
-            <DialogContent>
-              {luckyStatsStatus.queue.length > 0 ? (
-                <List disablePadding>
-                  {luckyStatsStatus.queue.map((file) => (
-                    <ListItem key={file.id} disablePadding>
-                      <ListItemText disableTypography>
-                        <Typography variant="caption">
-                          {file.basename}
-                        </Typography>
-                      </ListItemText>
-                    </ListItem>
-                  ))}
-                </List>
-              ) : (
-                <DialogContentText>
-                  No replays left to upload!
-                </DialogContentText>
-              )}
-            </DialogContent>
-          </Dialog>
+          <LuckyStatsDialog output={copySettings.output} />
           <Button
             variant="text"
             onClick={() => {

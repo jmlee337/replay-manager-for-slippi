@@ -31,6 +31,7 @@ import {
   LuckyStatsUser,
   StartggUser,
   LuckyStatsStatus,
+  RendererLuckyStatsTournamentUpload,
 } from '../common/types';
 
 const electronHandler = {
@@ -323,6 +324,11 @@ const electronHandler = {
     ipcRenderer.invoke('getLuckyStatsStatus'),
   getLuckyStatsUser: (): Promise<LuckyStatsUser | null> =>
     ipcRenderer.invoke('getLuckyStatsUser'),
+  getLuckyStatsTournamentUploads: (): Promise<
+    RendererLuckyStatsTournamentUpload[]
+  > => ipcRenderer.invoke('getLuckyStatsTournamentUploads'),
+  completeLuckyStatsTournamentUpload: (id: string): Promise<void> =>
+    ipcRenderer.invoke('completeLuckyStatsTournamentUpload', id),
   uploadLuckyStatsNext: (): Promise<void> =>
     ipcRenderer.invoke('uploadLuckyStatsNext'),
   copyToClipboard: (text: string): Promise<void> =>
@@ -413,6 +419,15 @@ const electronHandler = {
   ) => {
     ipcRenderer.removeAllListeners('luckyStatsLoggingIn');
     ipcRenderer.on('luckyStatsLoggingIn', callback);
+  },
+  onLuckyStatsTournamentUploads: (
+    callback: (
+      event: IpcRendererEvent,
+      tournamentUploads: RendererLuckyStatsTournamentUpload[],
+    ) => void,
+  ) => {
+    ipcRenderer.removeAllListeners('luckyStatsTournamentUploads');
+    ipcRenderer.on('luckyStatsTournamentUploads', callback);
   },
   update: (): Promise<void> => ipcRenderer.invoke('update'),
   isMac: process.platform === 'darwin',

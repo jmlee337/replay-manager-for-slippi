@@ -687,12 +687,16 @@ export default function setupIPCs(
           }
           tournament = `tournament/${currentOfflineModeTournamentSlug}`;
         }
+
+        const tournamentName = context.startgg.tournament.name;
         await luckyStats.enqueue(
           retBasenames.map((basename) => ({
             setId,
             tournament,
+            tournamentName,
             dirname: copyDir,
             basename,
+            last: 0,
           })),
         );
       }
@@ -1740,6 +1744,16 @@ export default function setupIPCs(
 
   ipcMain.removeHandler('getLuckyStatsUser');
   ipcMain.handle('getLuckyStatsUser', () => luckyStats.getUser());
+
+  ipcMain.removeHandler('getLuckyStatsTournamentUploads');
+  ipcMain.handle('getLuckyStatsTournamentUploads', () =>
+    luckyStats.getTournamentUploads(),
+  );
+
+  ipcMain.removeHandler('completeLuckyStatsTournamentUpload');
+  ipcMain.handle('completeLuckyStatsTournamentUpload', (event, id: string) =>
+    luckyStats.completeTournamentUpload(id),
+  );
 
   ipcMain.removeHandler('uploadLuckyStatsNext');
   ipcMain.handle('uploadLuckyStatsNext', () => luckyStats.testUpload());

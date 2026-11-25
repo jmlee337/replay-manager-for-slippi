@@ -18,6 +18,7 @@ import {
   LuckyStatsStatus,
   LuckyStatsUser,
   LuckyStatusStatusCurrent,
+  RendererLuckyStatsTournamentUpload,
 } from '../common/types';
 
 const LOGIN_SCOPES = ['game-data:upload', 'game-data:status'];
@@ -33,6 +34,11 @@ class LuckyError extends Error {
     this.statusText = statusText;
   }
 }
+
+type DbLuckyStatsTournamentUpload = Omit<
+  RendererLuckyStatsTournamentUpload,
+  'importRunIds'
+>;
 
 async function luckyFetch(
   accessToken: string,
@@ -72,59 +78,6 @@ async function computeSha256(filePath: string) {
   await pipeline(input, hash);
 
   return hash.digest('hex');
-}
-
-/*
-  {
-    "uploadId": "9b26e6f4-2bda-4200-b121-76cad95887f1",
-    "tournamentUploadId": "874bb6a9-32ad-4e08-b0a8-73658329ca07",
-    "setId": "108932232",
-    "revision": "39",
-    "status": "awaiting_upload",
-    "sessionExpiresAt": "2026-11-25T01:28:16.838Z",
-    "linksExpireAt": "2026-11-24T01:43:17.770Z",
-    "files": [
-      {
-        "path": "Bracket WR1 - Seed 6 (Marth) vs Seed 13 (Luigi).zip",
-        "method": "PUT",
-        "url": "https://lucky-stats-slps.s3.us-west-2.amazonaws.com/replay-direct-uploads/21153/integrations/9b26e6f4-2bda-4200-b121-76cad95887f1/0?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Content-Sha256=UNSIGNED-PAYLOAD&X-Amz-Credential=AKIA4HYMSVN2QUCBWUWH%2F20261124%2Fus-west-2%2Fs3%2Faws4_request&X-Amz-Date=20261124T012817Z&X-Amz-Expires=900&X-Amz-Signature=8faeb3dd36afe74352c7abda32b7084f7c86a78250abfa1cd1353c8b4e73a88a&X-Amz-SignedHeaders=content-length%3Bcontent-type%3Bhost%3Bif-none-match%3Bx-amz-checksum-sha256&x-id=PutObject",
-        "headers": {
-          "Content-Type": "application/zip",
-          "Content-Length": "812199",
-          "x-amz-checksum-sha256": "Lecn+umJpLAEpkx9ca48+GMJ/A4YatEwQ2X7EBsrYHI=",
-          "If-None-Match": "*"
-        }
-      }
-    ]
-  }
-*/
-function parseLinks(data: any) {
-  const { uploadId, files } = data;
-  if (
-    !uploadId ||
-    typeof uploadId !== 'string' ||
-    !Array.isArray(files) ||
-    files.length !== 1
-  ) {
-    throw new Error(`bad links response: ${JSON.stringify(data)}`);
-  }
-  const { method, url, headers } = files[0];
-  if (
-    !method ||
-    typeof method !== 'string' ||
-    !url ||
-    typeof url !== 'string' ||
-    !headers ||
-    typeof headers !== 'object' ||
-    Array.isArray(headers) ||
-    Object.getOwnPropertySymbols(headers).length > 0 ||
-    Object.getOwnPropertyNames(headers).some(
-      (prop) => typeof headers[prop] !== 'string',
-    )
-  ) {
-    throw new Error(`bad links response: ${JSON.stringify(data)}`);
-  }
-  return { uploadId, method, url, headers };
 }
 
 export default class LuckyStats {
@@ -501,11 +454,22 @@ export default class LuckyStats {
             id INTEGER PRIMARY KEY,
             luckyStatsUserId TEXT,
             tournament TEXT,
+            tournamentName TEXT,
             setId TEXT,
             dirname TEXT,
             basename TEXT,
             state INTEGER,
-            uploadId TEXT
+            uploadId TEXT,
+            last INTEGER
+          )`,
+        )
+        .run();
+      this.db
+        .prepare(
+          `CREATE TABLE IF NOT EXISTS tournamentUploads (
+            id TEXT PRIMARY KEY,
+            luckyStatsUserId TEXT,
+            name TEXT
           )`,
         )
         .run();
@@ -555,19 +519,23 @@ export default class LuckyStats {
           `INSERT INTO files (
             luckyStatsUserId,
             tournament,
+            tournamentName,
             setId,
             dirname,
             basename,
             state,
-            uploadId
+            uploadId,
+            last
           ) values (
             @luckyStatsUserId,
             @tournament,
+            @tournamentName,
             @setId,
             @dirname,
             @basename,
             @state,
-            @uploadId
+            @uploadId,
+            @last
           )`,
         ).run(luckyFile);
       });
@@ -618,7 +586,210 @@ export default class LuckyStats {
     });
   }
 
+  /*
+    {
+      "tournamentUploadId": "874bb6a9-32ad-4e08-b0a8-73658329ca07",
+      "tournament": "tournament/test-tournament-sorry",
+      "collectionVersion": 1,
+      "totalUploadedSets": 2,
+      "inFlightUploads": 0,
+      "contributions": [
+        {
+          "keyPrefix": "l7u_1f325a99",
+          "uploadedSets": 2
+        }
+      ],
+      "autoFinishIdleHours": 6,
+      "lastActivityAt": "2026-11-24T23:24:25.581Z",
+      "finalizedBy": null,
+      "status": "collecting",
+      "finalizedAt": null,
+      "sets": [
+        {
+          "setId": "108932230",
+          "uploadId": "ff8d61ed-1df0-4697-8ec1-db89be225570",
+          "revision": "40",
+          "status": "staged"
+        },
+        {
+          "setId": "108932232",
+          "uploadId": "9b26e6f4-2bda-4200-b121-76cad95887f1",
+          "revision": "39",
+          "status": "staged"
+        }
+      ],
+      "imports": [],
+      "pollAfterSeconds": 15
+    }
+  */
+  private async getTournamentUpload(id: string) {
+    if (!this.accessToken) {
+      throw new Error();
+    }
+
+    const data = await luckyFetch(this.accessToken, `tournaments/${id}`, 'GET');
+    return data;
+  }
+
+  async getTournamentUploads(): Promise<RendererLuckyStatsTournamentUpload[]> {
+    if (!this.accessToken) {
+      return [];
+    }
+
+    const user = await this.getUser();
+    if (!user) {
+      return [];
+    }
+
+    const dbTournamentUploads = this.getDb()
+      .prepare(
+        'SELECT * FROM tournamentUploads WHERE luckyStatsUserId = @userId',
+      )
+      .all({ userId: user.userId }) as DbLuckyStatsTournamentUpload[];
+    const rendererTournamentUploads = await Promise.all(
+      dbTournamentUploads.map(
+        async (
+          dbTournamentUpload,
+        ): Promise<RendererLuckyStatsTournamentUpload> => {
+          const { imports } = await this.getTournamentUpload(
+            dbTournamentUpload.id,
+          );
+          const importRunIds = Array.isArray(imports)
+            ? imports.map(({ importRunId }) => {
+                if (!importRunId || typeof importRunId !== 'string') {
+                  throw new Error();
+                }
+                return importRunId;
+              })
+            : [];
+          return {
+            ...dbTournamentUpload,
+            importRunIds,
+          };
+        },
+      ),
+    );
+    return rendererTournamentUploads;
+  }
+
+  private async updateTournamentUploads() {
+    this.mainWindow.webContents.send(
+      'luckyStatsTournamentUploads',
+      await this.getTournamentUploads(),
+    );
+  }
+
+  private async addTournamentUpload(id: string, name: string) {
+    if (!this.accessToken) {
+      return;
+    }
+
+    const user = await this.getUser();
+    if (!user) {
+      return;
+    }
+
+    const { changes } = this.getDb()
+      .prepare(
+        `REPLACE INTO tournamentUploads (
+          id, luckyStatsUserId, name
+        ) VALUES (
+          @id, @userId, @name
+        )`,
+      )
+      .run({ id, userId: user.userId, name });
+    if (changes === 1) {
+      await this.updateTournamentUploads();
+    }
+  }
+
+  /*
+    {
+      tournamentUploadId: '874bb6a9-32ad-4e08-b0a8-73658329ca07',
+      status: 'submitted',
+      collectionVersion: 1,
+      importRunIds: [ '1181' ],
+      statusUrl: '/api/integrations/v1/tournaments/874bb6a9-32ad-4e08-b0a8-73658329ca07',
+      pollAfterSeconds: 15
+    }
+  */
+  async completeTournamentUpload(id: string) {
+    if (!this.accessToken) {
+      throw new Error();
+    }
+
+    const { collectionVersion } = await this.getTournamentUpload(id);
+    if (!Number.isInteger(collectionVersion)) {
+      throw new Error();
+    }
+
+    await luckyFetch(this.accessToken, `tournaments/${id}/complete`, 'POST', {
+      collectionVersion,
+    });
+    await this.updateTournamentUploads();
+  }
+
+  /*
+    {
+      "uploadId": "9b26e6f4-2bda-4200-b121-76cad95887f1",
+      "tournamentUploadId": "874bb6a9-32ad-4e08-b0a8-73658329ca07",
+      "setId": "108932232",
+      "revision": "39",
+      "status": "awaiting_upload",
+      "sessionExpiresAt": "2026-11-25T01:28:16.838Z",
+      "linksExpireAt": "2026-11-24T01:43:17.770Z",
+      "files": [
+        {
+          "path": "Bracket WR1 - Seed 6 (Marth) vs Seed 13 (Luigi).zip",
+          "method": "PUT",
+          "url": "https://lucky-stats-slps.s3.us-west-2.amazonaws.com/replay-direct-uploads/21153/integrations/9b26e6f4-2bda-4200-b121-76cad95887f1/0?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Content-Sha256=UNSIGNED-PAYLOAD&X-Amz-Credential=AKIA4HYMSVN2QUCBWUWH%2F20261124%2Fus-west-2%2Fs3%2Faws4_request&X-Amz-Date=20261124T012817Z&X-Amz-Expires=900&X-Amz-Signature=8faeb3dd36afe74352c7abda32b7084f7c86a78250abfa1cd1353c8b4e73a88a&X-Amz-SignedHeaders=content-length%3Bcontent-type%3Bhost%3Bif-none-match%3Bx-amz-checksum-sha256&x-id=PutObject",
+          "headers": {
+            "Content-Type": "application/zip",
+            "Content-Length": "812199",
+            "x-amz-checksum-sha256": "Lecn+umJpLAEpkx9ca48+GMJ/A4YatEwQ2X7EBsrYHI=",
+            "If-None-Match": "*"
+          }
+        }
+      ]
+    }
+  */
+  private parseLinks(data: any, tournamentName: string) {
+    const { uploadId, tournamentUploadId, files } = data;
+    if (
+      !uploadId ||
+      typeof uploadId !== 'string' ||
+      !tournamentUploadId ||
+      typeof tournamentUploadId !== 'string' ||
+      !Array.isArray(files) ||
+      files.length !== 1
+    ) {
+      throw new Error(`bad links response: ${JSON.stringify(data)}`);
+    }
+    const { method, url, headers } = files[0];
+    if (
+      !method ||
+      typeof method !== 'string' ||
+      !url ||
+      typeof url !== 'string' ||
+      !headers ||
+      typeof headers !== 'object' ||
+      Array.isArray(headers) ||
+      Object.getOwnPropertySymbols(headers).length > 0 ||
+      Object.getOwnPropertyNames(headers).some(
+        (prop) => typeof headers[prop] !== 'string',
+      )
+    ) {
+      throw new Error(`bad links response: ${JSON.stringify(data)}`);
+    }
+    this.addTournamentUpload(tournamentUploadId, tournamentName);
+    return { uploadId, method, url, headers };
+  }
+
   async upload(luckyFile: LuckyFile) {
+    if (!this.accessToken) {
+      throw new Error();
+    }
+
     await this.updateCurrent({
       file: luckyFile,
       progress: 0,
@@ -664,7 +835,7 @@ export default class LuckyStats {
           method,
           url,
           headers,
-        } = parseLinks(data));
+        } = this.parseLinks(data, luckyFile.tournamentName));
 
         this.getDb()
           .prepare(
@@ -683,7 +854,10 @@ export default class LuckyStats {
             `uploads/${luckyFile.uploadId}/links`,
             'POST',
           );
-          ({ method, url, headers } = parseLinks(data));
+          ({ method, url, headers } = this.parseLinks(
+            data,
+            luckyFile.tournamentName,
+          ));
         } catch (e: unknown) {
           if (e instanceof LuckyError && e.status === 410) {
             this.getDb()
@@ -705,15 +879,20 @@ export default class LuckyStats {
         .run({ state: LuckyFileState.HANDOFF, id: luckyFile.id });
     }
 
-    const data = await luckyFetch(
+    const { handoffAccepted, tournamentUploadId } = await luckyFetch(
       this.accessToken,
       `uploads/${luckyFile.uploadId}/complete`,
       'POST',
     );
-    if (data.handoffAccepted !== true) {
+    if (
+      handoffAccepted !== true ||
+      !tournamentUploadId ||
+      typeof tournamentUploadId !== 'string'
+    ) {
       throw new Error();
     }
 
+    this.addTournamentUpload(tournamentUploadId, luckyFile.tournamentName);
     this.getDb()
       .prepare('DELETE FROM files WHERE id = @id')
       .run({ id: luckyFile.id });
