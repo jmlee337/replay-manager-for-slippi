@@ -12,6 +12,7 @@ import { lstat } from 'fs/promises';
 import { pipeline } from 'stream/promises';
 import { request } from 'https';
 import AsyncLock from 'async-lock';
+import Bottleneck from 'bottleneck';
 import {
   CallbackServerStatus,
   LuckyFile,
@@ -50,6 +51,12 @@ type DbLuckyStatsTournamentUpload = Omit<
   'importRunIds'
 >;
 
+const luckyFetchLimiter = new Bottleneck({
+  reservoir: 120,
+  reservoirRefreshInterval: 60000,
+  reservoirRefreshAmount: 120,
+});
+
 async function luckyFetch(
   accessToken: string,
   route: string,
@@ -65,13 +72,12 @@ async function luckyFetch(
   if (idempotencyKey) {
     headers['Idempotency-Key'] = idempotencyKey;
   }
-  const response = await fetch(
-    `https://luckystats.gg/api/integrations/v1/${route}`,
-    {
+  const response = await luckyFetchLimiter.schedule(() =>
+    fetch(`https://luckystats.gg/api/integrations/v1/${route}`, {
       method,
       headers,
       body: body ? JSON.stringify(body) : null,
-    },
+    }),
   );
   const data = await response.json();
   if (!response.ok) {
@@ -126,6 +132,8 @@ export default class LuckyStats {
 
   private error: string | undefined;
 
+  private progressLimiter: Bottleneck;
+
   constructor(mainWindow: BrowserWindow) {
     this.mainWindow = mainWindow;
     this.store = new Store<{ luckyStatsAccessToken: string }>();
@@ -137,6 +145,11 @@ export default class LuckyStats {
     this.accessTokenToUser = new Map();
     this.db = null;
     this.current = undefined;
+    this.progressLimiter = new Bottleneck({
+      minTime: 250,
+      highWater: 0,
+      strategy: Bottleneck.strategy.OVERFLOW,
+    });
 
     this.drainQueue();
   }
@@ -618,13 +631,16 @@ export default class LuckyStats {
     await this.updateStatus();
   }
 
-  private putS3(
-    file: LuckyFile,
-    url: string,
-    method: string,
-    headers: any,
-    size: number,
-  ) {
+  private updateCurrentProgress(progress: number) {
+    if (!this.current) {
+      return;
+    }
+
+    this.current.progress = progress;
+    this.progressLimiter.schedule(() => this.updateStatus()).catch(() => {});
+  }
+
+  private putS3(file: LuckyFile, url: string, method: string, headers: any) {
     return new Promise<void>((resolve, reject) => {
       let progress = 0;
       const input = createReadStream(path.join(file.dirname, file.basename));
@@ -646,11 +662,7 @@ export default class LuckyStats {
       });
       input.on('data', (chunk) => {
         progress += chunk.length;
-        this.updateCurrentSuccess({
-          file,
-          progress,
-          size,
-        });
+        this.updateCurrentProgress(progress);
       });
       input.pipe(req);
     });
@@ -912,12 +924,6 @@ export default class LuckyStats {
     ) {
       const filePath = path.join(luckyFile.dirname, luckyFile.basename);
       const { size } = await lstat(filePath);
-      await this.updateCurrentSuccess({
-        file: luckyFile,
-        progress: 0,
-        size,
-      });
-
       let method: string = '';
       let url: string = '';
       let headers: any = {};
@@ -979,11 +985,22 @@ export default class LuckyStats {
           throw e;
         }
       }
+      await this.updateCurrentSuccess({
+        file: luckyFile,
+        progress: 0,
+        size,
+      });
+
       // we don't need to catch S3 403 cuz we will always use a fresh link
-      await this.putS3(luckyFile, url, method, headers, size);
+      await this.putS3(luckyFile, url, method, headers);
       this.getDb()
         .prepare('UPDATE files SET state = @state WHERE id = @id')
         .run({ state: LuckyFileState.HANDOFF, id: luckyFile.id });
+      await this.updateCurrentSuccess({
+        file: luckyFile,
+        progress: 0,
+        size: 0,
+      });
     }
 
     let completeData: any | undefined;
