@@ -656,6 +656,8 @@ export default function setupIPCs(
         if (mode === Mode.STARTGG || mode === Mode.OFFLINE_MODE) {
           const contextSetId = context.startgg.set.id;
           if (!contextSetId) {
+            // TODO: may be null for Offline Mode because we don't have the Real set id yet.
+            // We should apply the Real set id and retry when we have it.
             return;
           }
           setId = contextSetId.toString();
