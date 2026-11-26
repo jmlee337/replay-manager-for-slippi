@@ -13,10 +13,6 @@ import {
   ListItem,
   ListItemText,
   Stack,
-  Table,
-  TableBody,
-  TableCell,
-  TableRow,
   Tooltip,
   Typography,
 } from '@mui/material';
@@ -28,7 +24,67 @@ import {
   Output,
 } from '../common/types';
 
-export default function LuckyStatsDialog({ output }: { output: Output }) {
+function TournamentUploadListItem({
+  tournamentUpload,
+  showError,
+}: {
+  tournamentUpload: RendererLuckyStatsTournamentUpload;
+  showError: (error: string) => void;
+}) {
+  const [completing, setCompleting] = useState(false);
+
+  return (
+    <ListItem disablePadding>
+      {tournamentUpload.importRunIds.length > 0 ? (
+        <ListItemText
+          style={{ cursor: 'pointer', textDecoration: 'underline' }}
+          sx={{ color: (theme) => theme.palette.primary.main }}
+          onClick={() => {
+            window.electron
+              .openLuckyStatsImports(tournamentUpload)
+              .catch(() => {});
+          }}
+        >
+          {tournamentUpload.name}
+        </ListItemText>
+      ) : (
+        <ListItemText>tournamentUpload.name</ListItemText>
+      )}
+      {tournamentUpload.status === 'collecting' && (
+        <Button
+          disabled={completing}
+          size="small"
+          variant="contained"
+          style={{ marginLeft: '8px' }}
+          onClick={async () => {
+            try {
+              setCompleting(true);
+              await window.electron.completeLuckyStatsTournamentUpload(
+                tournamentUpload,
+              );
+            } catch (e: unknown) {
+              if (e instanceof Error) {
+                showError(e.message);
+              }
+            } finally {
+              setCompleting(false);
+            }
+          }}
+        >
+          Finalize
+        </Button>
+      )}
+    </ListItem>
+  );
+}
+
+export default function LuckyStatsDialog({
+  output,
+  showError,
+}: {
+  output: Output;
+  showError: (error: string) => void;
+}) {
   const [status, setStatus] = useState<LuckyStatsStatus>({
     connected: false,
     queue: [],
@@ -46,9 +102,14 @@ export default function LuckyStatsDialog({ output }: { output: Output }) {
     })();
   }, []);
   useEffect(() => {
-    window.electron.onLuckyStatsStatus((event, newLuckyStatsStatus) => {
-      setStatus(newLuckyStatsStatus);
+    window.electron.onLuckyStatsStatus((event, newStatus) => {
+      setStatus(newStatus);
     });
+    window.electron.onLuckyStatsTournamentUploads(
+      (event, newTournamentUploads) => {
+        setTournamentUploads(newTournamentUploads);
+      },
+    );
   }, []);
 
   const enabled = useMemo(
@@ -205,46 +266,24 @@ export default function LuckyStatsDialog({ output }: { output: Output }) {
           {tournamentUploads.length > 0 && (
             <div style={{ marginTop: '16px' }}>
               <Typography variant="caption">Tournament Uploads</Typography>
-              <Table>
-                <TableBody>
-                  {tournamentUploads.map((tournamentUpload) => (
-                    <TableRow key={tournamentUpload.id}>
-                      <TableCell
-                        style={{ padding: '4px 4px 4px 0', border: 'none' }}
-                      >
-                        <Typography variant="body1">
-                          {tournamentUpload.name}
-                        </Typography>
-                      </TableCell>
-                      <TableCell
-                        style={{ padding: '4px 0 4px 4px', border: 'none' }}
-                      >
-                        <Typography variant="body1">
-                          {tournamentUpload.importRunIds.length > 0
-                            ? tournamentUpload.importRunIds
-                                .map((importRunId) => (
-                                  <Link
-                                    key={importRunId}
-                                    target="_black"
-                                    href={`https://luckystats.gg/replays/import/${importRunId}`}
-                                  >
-                                    {importRunId}
-                                  </Link>
-                                ))
-                                .reduce((prev, curr) => (
-                                  <>
-                                    {prev}, {curr}
-                                  </>
-                                ))
-                            : 'Collecting...'}
-                        </Typography>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+              <List disablePadding>
+                {tournamentUploads.map((tournamentUpload) => (
+                  <TournamentUploadListItem
+                    key={tournamentUpload.id}
+                    tournamentUpload={tournamentUpload}
+                    showError={showError}
+                  />
+                ))}
+              </List>
             </div>
           )}
+          <div style={{ marginTop: '16px' }}>
+            <Typography variant="caption">
+              <Link target="_blank" href="https://luckystats.gg/?tab=gamedata">
+                See past replay uploads on LuckyStats
+              </Link>
+            </Typography>
+          </div>
         </DialogContent>
       </Dialog>
     </>

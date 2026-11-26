@@ -527,7 +527,13 @@ export default function CopyControls({
             }}
             open={errorDialogOpen}
           />
-          <LuckyStatsDialog output={copySettings.output} />
+          <LuckyStatsDialog
+            output={copySettings.output}
+            showError={(newError) => {
+              setError(newError);
+              setErrorDialogOpen(true);
+            }}
+          />
           <Button
             variant="text"
             onClick={() => {

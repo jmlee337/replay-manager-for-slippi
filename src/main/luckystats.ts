@@ -134,6 +134,11 @@ export default class LuckyStats {
 
   private progressLimiter: Bottleneck;
 
+  private idToCompletedTournamentUpload: Map<
+    string,
+    RendererLuckyStatsTournamentUpload
+  >;
+
   constructor(mainWindow: BrowserWindow) {
     this.mainWindow = mainWindow;
     this.store = new Store<{ luckyStatsAccessToken: string }>();
@@ -150,6 +155,7 @@ export default class LuckyStats {
       highWater: 0,
       strategy: Bottleneck.strategy.OVERFLOW,
     });
+    this.idToCompletedTournamentUpload = new Map();
 
     this.drainQueue();
   }
@@ -729,7 +735,7 @@ export default class LuckyStats {
         async (
           dbTournamentUpload,
         ): Promise<RendererLuckyStatsTournamentUpload> => {
-          const { imports } = await this.getTournamentUpload(
+          const { imports, status } = await this.getTournamentUpload(
             dbTournamentUpload.id,
           );
           const importRunIds =
@@ -743,9 +749,13 @@ export default class LuckyStats {
           return {
             ...dbTournamentUpload,
             importRunIds,
+            status: status && typeof status === 'string' ? status : 'unknown',
           };
         },
       ),
+    );
+    rendererTournamentUploads.push(
+      ...Array.from(this.idToCompletedTournamentUpload.values()),
     );
     return rendererTournamentUploads;
   }
@@ -767,7 +777,7 @@ export default class LuckyStats {
       return;
     }
 
-    const { changes } = this.getDb()
+    this.getDb()
       .prepare(
         `REPLACE INTO tournamentUploads (
           id, luckyStatsUserId, name
@@ -776,9 +786,7 @@ export default class LuckyStats {
         )`,
       )
       .run({ id, userId: user.userId, name });
-    if (changes === 1) {
-      await this.updateTournamentUploads();
-    }
+    this.idToCompletedTournamentUpload.delete(id);
   }
 
   /*
@@ -791,20 +799,67 @@ export default class LuckyStats {
       pollAfterSeconds: 15
     }
   */
-  async completeTournamentUpload(id: string) {
+  async completeTournamentUpload(
+    tournamentUpload: RendererLuckyStatsTournamentUpload,
+  ) {
     if (!this.accessToken) {
       throw new Error('Must connect to LuckyStats');
     }
 
-    const { collectionVersion } = await this.getTournamentUpload(id);
+    const { collectionVersion } = await this.getTournamentUpload(
+      tournamentUpload.id,
+    );
     if (!Number.isInteger(collectionVersion)) {
       throw new Error(`Invalid collectionVersion: ${collectionVersion}`);
     }
 
-    await luckyFetch(this.accessToken, `tournaments/${id}/complete`, 'POST', {
-      collectionVersion,
-    });
+    const { importRunIds, status } = await luckyFetch(
+      this.accessToken,
+      `tournaments/${tournamentUpload.id}/complete`,
+      'POST',
+      {
+        collectionVersion,
+        uploadName: tournamentUpload.name,
+      },
+    );
+
+    const completedTournamentUpload: RendererLuckyStatsTournamentUpload = {
+      ...tournamentUpload,
+      importRunIds: [],
+      status: 'unknown',
+    };
+    if (Array.isArray(importRunIds)) {
+      importRunIds.forEach((importRunId) => {
+        if (importRunId && typeof importRunId === 'string') {
+          completedTournamentUpload.importRunIds.push(importRunId);
+          shell.openExternal(
+            `https://luckystats.gg/replays/import/${importRunId}`,
+          );
+        }
+      });
+    }
+    if (status && typeof status === 'string') {
+      completedTournamentUpload.status = status;
+    }
+    this.idToCompletedTournamentUpload.set(
+      completedTournamentUpload.id,
+      completedTournamentUpload,
+    );
+    this.getDb()
+      .prepare('DELETE FROM tournamentUploads WHERE id = @id')
+      .run({ id: completedTournamentUpload.id });
+
     await this.updateTournamentUploads();
+  }
+
+  static openImports(tournamentUpload: RendererLuckyStatsTournamentUpload) {
+    return Promise.all(
+      tournamentUpload.importRunIds.map((importRunId) =>
+        shell.openExternal(
+          `https://luckystats.gg/replays/import/${importRunId}`,
+        ),
+      ),
+    );
   }
 
   /*
@@ -1032,5 +1087,6 @@ export default class LuckyStats {
       .prepare('DELETE FROM files WHERE id = @id')
       .run({ id: luckyFile.id });
     this.updateCurrentSuccess(undefined);
+    this.updateTournamentUploads();
   }
 }

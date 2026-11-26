@@ -590,6 +590,7 @@ export type RendererLuckyStatsTournamentUpload = {
   luckyStatsUserId: string;
   name: string;
   importRunIds: string[];
+  status: string;
 };
 
 export enum LuckyFileState {

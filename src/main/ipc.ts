@@ -37,6 +37,7 @@ import {
   Mode,
   Output,
   ParryggGame,
+  RendererLuckyStatsTournamentUpload,
   Replay,
   ReportSettings,
   SelectedSetChain,
@@ -1754,8 +1755,17 @@ export default function setupIPCs(
   );
 
   ipcMain.removeHandler('completeLuckyStatsTournamentUpload');
-  ipcMain.handle('completeLuckyStatsTournamentUpload', (event, id: string) =>
-    luckyStats.completeTournamentUpload(id),
+  ipcMain.handle(
+    'completeLuckyStatsTournamentUpload',
+    (event, tournamentUpload: RendererLuckyStatsTournamentUpload) =>
+      luckyStats.completeTournamentUpload(tournamentUpload),
+  );
+
+  ipcMain.removeHandler('openLuckyStatsImports');
+  ipcMain.handle(
+    'openLuckyStatsImports',
+    (event, tournamentUpload: RendererLuckyStatsTournamentUpload) =>
+      LuckyStats.openImports(tournamentUpload),
   );
 
   ipcMain.removeHandler('copyToClipboard');
