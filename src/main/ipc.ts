@@ -644,7 +644,10 @@ export default function setupIPCs(
       );
       if (
         output === Output.ZIP &&
-        context?.startgg?.set &&
+        context &&
+        context.players.entrant1.length === 1 &&
+        context.players.entrant2.length === 1 &&
+        context.startgg?.set &&
         (mode === Mode.STARTGG ||
           mode === Mode.PARRYGG ||
           mode === Mode.OFFLINE_MODE)
