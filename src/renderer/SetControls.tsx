@@ -722,8 +722,9 @@ export default function SetControls({
                             >
                               {[
                                 ...Array(gameData.entrant1Score % 100).keys(),
-                              ].map(() => (
+                              ].map((key) => (
                                 <Avatar
+                                  key={key}
                                   src={getCharacterIconInner(
                                     startggCharacterIds.get(
                                       gameData.selections[0].characterId,
@@ -840,8 +841,9 @@ export default function SetControls({
                             >
                               {[
                                 ...Array(gameData.entrant2Score % 100).keys(),
-                              ].map(() => (
+                              ].map((key) => (
                                 <Avatar
+                                  key={key}
                                   src={getCharacterIconInner(
                                     startggCharacterIds.get(
                                       gameData.selections[1].characterId,
