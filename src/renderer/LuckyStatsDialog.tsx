@@ -47,7 +47,6 @@ export default function LuckyStatsDialog({ output }: { output: Output }) {
   }, []);
   useEffect(() => {
     window.electron.onLuckyStatsStatus((event, newLuckyStatsStatus) => {
-      console.log(newLuckyStatsStatus);
       setStatus(newLuckyStatsStatus);
     });
   }, []);
@@ -97,6 +96,7 @@ export default function LuckyStatsDialog({ output }: { output: Output }) {
                   size="24px"
                   style={{ position: 'absolute', left: 0 }}
                   value={100 * (status.current.progress / status.current.size)}
+                  variant="determinate"
                 />
               ))}
 
@@ -185,6 +185,7 @@ export default function LuckyStatsDialog({ output }: { output: Output }) {
               ) : (
                 <LinearProgress
                   value={(100 * status.current.progress) / status.current.size}
+                  variant="determinate"
                 />
               )}
             </>
