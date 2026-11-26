@@ -31,10 +31,17 @@ class LuckyError extends Error {
 
   statusText: string;
 
-  constructor(status: number, statusText: string) {
+  data: any | undefined;
+
+  constructor(
+    status: number,
+    statusText: string,
+    data: any | undefined = undefined,
+  ) {
     super(`${status}: ${statusText}`);
     this.status = status;
     this.statusText = statusText;
+    this.data = data;
   }
 }
 
@@ -66,10 +73,15 @@ async function luckyFetch(
       body: body ? JSON.stringify(body) : null,
     },
   );
+  const data = await response.json();
   if (!response.ok) {
-    throw new LuckyError(response.status, response.statusText);
+    const statusText =
+      data.error && typeof data.error === 'string'
+        ? data.error
+        : response.statusText;
+    throw new LuckyError(response.status, statusText, data);
   }
-  return response.json();
+  return data;
 }
 
 async function computeSha256(filePath: string) {
@@ -522,7 +534,9 @@ export default class LuckyStats {
         } catch (e: unknown) {
           if (
             e instanceof LuckyError &&
-            (e.status === 410 || (e.status >= 500 && e.status < 600))
+            (e.status === 409 ||
+              e.status === 410 ||
+              (e.status >= 500 && e.status < 600))
           ) {
             if (timeoutMs === 0) {
               timeoutMs = 1000;
@@ -837,17 +851,47 @@ export default class LuckyStats {
     return { uploadId, method, url, headers };
   }
 
+  private resetLuckyFileState(luckyFile: LuckyFile) {
+    this.getDb()
+      .prepare(
+        'UPDATE files SET state = @state, uploadId = @uploadId WHERE id = @id',
+      )
+      .run({
+        state: LuckyFileState.APPROVE,
+        uploadId: '',
+        id: luckyFile.id,
+      });
+  }
+
+  private async maybeHandle409(e: unknown, luckyFile: LuckyFile) {
+    if (
+      e instanceof LuckyError &&
+      e.status === 409 &&
+      e.statusText === 'tournament_finalized'
+    ) {
+      const tournamentUploadId = e.data?.tournamentUploadId;
+      const collectionVersion = e.data?.collectionVersion;
+      if (
+        tournamentUploadId &&
+        typeof tournamentUploadId === 'string' &&
+        Number.isInteger(collectionVersion)
+      ) {
+        await luckyFetch(
+          this.accessToken,
+          `tournaments/${tournamentUploadId}/reopen`,
+          'POST',
+          {
+            collectionVersion,
+          },
+        );
+        this.resetLuckyFileState(luckyFile);
+      }
+    }
+  }
+
   private maybeHandle410(e: unknown, luckyFile: LuckyFile) {
     if (e instanceof LuckyError && e.status === 410) {
-      this.getDb()
-        .prepare(
-          'UPDATE files SET state = @state, uploadId = @uploadId WHERE id = @id',
-        )
-        .run({
-          state: LuckyFileState.APPROVE,
-          uploadId: '',
-          id: luckyFile.id,
-        });
+      this.resetLuckyFileState(luckyFile);
     }
   }
 
@@ -879,29 +923,34 @@ export default class LuckyStats {
       let headers: any = {};
       if (luckyFile.state === LuckyFileState.APPROVE) {
         const sha256 = await computeSha256(filePath);
-        const data = await luckyFetch(
-          this.accessToken,
-          'uploads',
-          'POST',
-          {
-            tournament: luckyFile.tournament,
-            setId: luckyFile.setId,
-            files: [
-              {
-                path: luckyFile.basename,
-                size,
-                sha256,
-              },
-            ],
-          },
-          randomUUID(),
-        );
-        ({
-          uploadId: luckyFile.uploadId,
-          method,
-          url,
-          headers,
-        } = this.parseLinks(data, luckyFile.tournamentName));
+        try {
+          const data = await luckyFetch(
+            this.accessToken,
+            'uploads',
+            'POST',
+            {
+              tournament: luckyFile.tournament,
+              setId: luckyFile.setId,
+              files: [
+                {
+                  path: luckyFile.basename,
+                  size,
+                  sha256,
+                },
+              ],
+            },
+            randomUUID(),
+          );
+          ({
+            uploadId: luckyFile.uploadId,
+            method,
+            url,
+            headers,
+          } = this.parseLinks(data, luckyFile.tournamentName));
+        } catch (e: unknown) {
+          await this.maybeHandle409(e, luckyFile);
+          throw e;
+        }
 
         this.getDb()
           .prepare(
@@ -925,6 +974,7 @@ export default class LuckyStats {
             luckyFile.tournamentName,
           ));
         } catch (e: unknown) {
+          await this.maybeHandle409(e, luckyFile);
           this.maybeHandle410(e, luckyFile);
           throw e;
         }
@@ -944,6 +994,7 @@ export default class LuckyStats {
         'POST',
       );
     } catch (e: unknown) {
+      await this.maybeHandle409(e, luckyFile);
       this.maybeHandle410(e, luckyFile);
       throw e;
     }
