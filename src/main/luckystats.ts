@@ -59,6 +59,7 @@ const luckyFetchLimiter = new Bottleneck({
 
 async function luckyFetch(
   accessToken: string,
+  parryggApiKey: string,
   route: string,
   method: string,
   body?: any,
@@ -69,6 +70,9 @@ async function luckyFetch(
     'X-App-Id': 'replay-reporter',
     'Content-Type': 'application/json',
   };
+  if (parryggApiKey) {
+    headers['X-Parry-API-Key'] = parryggApiKey;
+  }
   if (idempotencyKey) {
     headers['Idempotency-Key'] = idempotencyKey;
   }
@@ -112,6 +116,8 @@ function wait(timeoutMs: number) {
 export default class LuckyStats {
   private mainWindow: BrowserWindow;
 
+  private parryggApiKey: string;
+
   private store: Store<{ luckyStatsAccessToken: string }>;
 
   private accessToken: string;
@@ -139,8 +145,9 @@ export default class LuckyStats {
     RendererLuckyStatsTournamentUpload
   >;
 
-  constructor(mainWindow: BrowserWindow) {
+  constructor(mainWindow: BrowserWindow, parryggApiKey: string) {
     this.mainWindow = mainWindow;
+    this.parryggApiKey = parryggApiKey;
     this.store = new Store<{ luckyStatsAccessToken: string }>();
     this.accessToken = this.store.get('luckyStatsAccessToken', '');
     this.server = null;
@@ -158,6 +165,10 @@ export default class LuckyStats {
     this.idToCompletedTournamentUpload = new Map();
 
     this.drainQueue();
+  }
+
+  updateParryggApiKey(parryggApiKey: string) {
+    this.parryggApiKey = parryggApiKey;
   }
 
   async getUser(
@@ -220,7 +231,7 @@ export default class LuckyStats {
       */
       let data: any;
       try {
-        data = await luckyFetch(accessToken, 'me', 'GET');
+        data = await luckyFetch(accessToken, this.parryggApiKey, 'me', 'GET');
       } catch (e: unknown) {
         if (e instanceof LuckyError) {
           if (e.status === 429 || (e.status >= 500 && e.status < 600)) {
@@ -711,7 +722,12 @@ export default class LuckyStats {
     }
   */
   private async getTournamentUpload(id: string) {
-    const data = await luckyFetch(this.accessToken, `tournaments/${id}`, 'GET');
+    const data = await luckyFetch(
+      this.accessToken,
+      this.parryggApiKey,
+      `tournaments/${id}`,
+      'GET',
+    );
     return data;
   }
 
@@ -815,6 +831,7 @@ export default class LuckyStats {
 
     const { importRunIds, status } = await luckyFetch(
       this.accessToken,
+      this.parryggApiKey,
       `tournaments/${tournamentUpload.id}/complete`,
       'POST',
       {
@@ -945,6 +962,7 @@ export default class LuckyStats {
       ) {
         await luckyFetch(
           this.accessToken,
+          this.parryggApiKey,
           `tournaments/${tournamentUploadId}/reopen`,
           'POST',
           {
@@ -987,6 +1005,7 @@ export default class LuckyStats {
         try {
           const data = await luckyFetch(
             this.accessToken,
+            this.parryggApiKey,
             'uploads',
             'POST',
             {
@@ -1027,6 +1046,7 @@ export default class LuckyStats {
         try {
           const data = await luckyFetch(
             this.accessToken,
+            this.parryggApiKey,
             `uploads/${luckyFile.uploadId}/links`,
             'POST',
           );
@@ -1062,6 +1082,7 @@ export default class LuckyStats {
     try {
       completeData = await luckyFetch(
         this.accessToken,
+        this.parryggApiKey,
         `uploads/${luckyFile.uploadId}/complete`,
         'POST',
       );

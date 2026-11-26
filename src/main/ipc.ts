@@ -612,7 +612,10 @@ export default function setupIPCs(
     return { ...retReplays, replayLoadCount: currentReplayLoadCount };
   });
 
-  const luckyStats = new LuckyStats(mainWindow);
+  let parryggApiKey = store.has('parryggApiKey')
+    ? (store.get('parryggApiKey') as string)
+    : '';
+  const luckyStats = new LuckyStats(mainWindow, parryggApiKey);
   ipcMain.removeHandler('writeReplays');
   ipcMain.handle(
     'writeReplays',
@@ -1260,16 +1263,13 @@ export default function setupIPCs(
     }
     return [];
   });
-
-  let parryggApiKey = store.has('parryggApiKey')
-    ? (store.get('parryggApiKey') as string)
-    : '';
   ipcMain.removeHandler('getParryggKey');
   ipcMain.handle('getParryggKey', () => parryggApiKey);
 
   ipcMain.removeHandler('setParryggKey');
   ipcMain.handle('setParryggKey', (event, newParryggKey: string) => {
     store.set('parryggApiKey', newParryggKey);
+    luckyStats.updateParryggApiKey(newParryggKey);
     parryggApiKey = newParryggKey;
   });
 

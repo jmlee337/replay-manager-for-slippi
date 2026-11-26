@@ -124,6 +124,8 @@ export default function Settings({
     }
   }, []);
 
+  // TODO: parry.gg user when supported
+
   const [gotSettings, setGotSettings] = useState(false);
   const [startggApiKey, setStartggApiKey] = useState('');
   const [parryggApiKey, setParryggApiKey] = useState('');
