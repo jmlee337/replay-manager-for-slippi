@@ -1,16 +1,20 @@
 import {
+  Alert,
+  Button,
   CircularProgress,
   Dialog,
   DialogContent,
   DialogContentText,
   DialogTitle,
   IconButton,
+  LinearProgress,
   Link,
   List,
   ListItem,
   ListItemText,
   Stack,
   Table,
+  TableBody,
   TableCell,
   TableRow,
   Tooltip,
@@ -43,6 +47,7 @@ export default function LuckyStatsDialog({ output }: { output: Output }) {
   }, []);
   useEffect(() => {
     window.electron.onLuckyStatsStatus((event, newLuckyStatsStatus) => {
+      console.log(newLuckyStatsStatus);
       setStatus(newLuckyStatsStatus);
     });
   }, []);
@@ -60,6 +65,13 @@ export default function LuckyStatsDialog({ output }: { output: Output }) {
     }
     return '';
   }, [output, status.connected]);
+  const filteredQueue = useMemo(
+    () =>
+      status.current
+        ? status.queue.filter((file) => file.id !== status.current?.file.id)
+        : status.queue,
+    [status],
+  );
 
   const [open, setOpen] = useState(false);
 
@@ -108,13 +120,25 @@ export default function LuckyStatsDialog({ output }: { output: Output }) {
           flexShrink={0}
         >
           {enabled ? (
-            <Tooltip title="Uploading to LuckyStats">
+            <Tooltip
+              title={
+                status.error
+                  ? `LuckyStats error: ${status.error}`
+                  : 'Uploading to LuckyStats'
+              }
+            >
               <IconButton
                 onClick={() => {
                   setOpen(true);
                 }}
               >
-                <FileUpload />
+                {status.error ? (
+                  <FileUploadOff
+                    sx={{ color: (theme) => theme.palette.error.main }}
+                  />
+                ) : (
+                  <FileUpload />
+                )}
               </IconButton>
             </Tooltip>
           ) : (
@@ -134,9 +158,40 @@ export default function LuckyStatsDialog({ output }: { output: Output }) {
       >
         <DialogTitle>LuckyStatus Upload Queue</DialogTitle>
         <DialogContent>
-          {status.queue.length > 0 && (
+          {status.error && (
+            <Alert
+              severity="error"
+              action={
+                <Button
+                  variant="contained"
+                  onClick={() => {
+                    window.electron.drainLuckyStatsQueue();
+                  }}
+                >
+                  Retry
+                </Button>
+              }
+            >
+              Error: {status.error}
+            </Alert>
+          )}
+          {status.current && (
+            <>
+              <ListItem disablePadding>
+                <ListItemText>{status.current.file.basename}</ListItemText>
+              </ListItem>
+              {status.current.progress === status.current.size ? (
+                <LinearProgress />
+              ) : (
+                <LinearProgress
+                  value={(100 * status.current.progress) / status.current.size}
+                />
+              )}
+            </>
+          )}
+          {filteredQueue.length > 0 && (
             <List disablePadding>
-              {status.queue.map((file) => (
+              {filteredQueue.map((file) => (
                 <ListItem key={file.id} disablePadding>
                   <ListItemText>{file.basename}</ListItemText>
                 </ListItem>
@@ -150,40 +205,42 @@ export default function LuckyStatsDialog({ output }: { output: Output }) {
             <div style={{ marginTop: '16px' }}>
               <Typography variant="caption">Tournament Uploads</Typography>
               <Table>
-                {tournamentUploads.map((tournamentUpload) => (
-                  <TableRow key={tournamentUpload.id}>
-                    <TableCell
-                      style={{ padding: '4px 4px 4px 0', border: 'none' }}
-                    >
-                      <Typography variant="body1">
-                        {tournamentUpload.name}
-                      </Typography>
-                    </TableCell>
-                    <TableCell
-                      style={{ padding: '4px 0 4px 4px', border: 'none' }}
-                    >
-                      <Typography variant="body1">
-                        {tournamentUpload.importRunIds.length > 0
-                          ? tournamentUpload.importRunIds
-                              .map((importRunId) => (
-                                <Link
-                                  key={importRunId}
-                                  target="_black"
-                                  href={`https://luckystats.gg/replays/import/${importRunId}`}
-                                >
-                                  {importRunId}
-                                </Link>
-                              ))
-                              .reduce((prev, curr) => (
-                                <>
-                                  {prev}, {curr}
-                                </>
-                              ))
-                          : 'Collecting...'}
-                      </Typography>
-                    </TableCell>
-                  </TableRow>
-                ))}
+                <TableBody>
+                  {tournamentUploads.map((tournamentUpload) => (
+                    <TableRow key={tournamentUpload.id}>
+                      <TableCell
+                        style={{ padding: '4px 4px 4px 0', border: 'none' }}
+                      >
+                        <Typography variant="body1">
+                          {tournamentUpload.name}
+                        </Typography>
+                      </TableCell>
+                      <TableCell
+                        style={{ padding: '4px 0 4px 4px', border: 'none' }}
+                      >
+                        <Typography variant="body1">
+                          {tournamentUpload.importRunIds.length > 0
+                            ? tournamentUpload.importRunIds
+                                .map((importRunId) => (
+                                  <Link
+                                    key={importRunId}
+                                    target="_black"
+                                    href={`https://luckystats.gg/replays/import/${importRunId}`}
+                                  >
+                                    {importRunId}
+                                  </Link>
+                                ))
+                                .reduce((prev, curr) => (
+                                  <>
+                                    {prev}, {curr}
+                                  </>
+                                ))
+                            : 'Collecting...'}
+                        </Typography>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
               </Table>
             </div>
           )}

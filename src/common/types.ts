@@ -620,6 +620,7 @@ export type LuckyStatsStatus = {
   connected: boolean;
   queue: LuckyFile[];
   current?: LuckyStatusStatusCurrent;
+  error?: string;
 };
 
 export type StartggUser = {

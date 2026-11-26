@@ -1745,6 +1745,9 @@ export default function setupIPCs(
   ipcMain.removeHandler('getLuckyStatsUser');
   ipcMain.handle('getLuckyStatsUser', () => luckyStats.getUser());
 
+  ipcMain.removeHandler('drainLuckyStatsQueue');
+  ipcMain.handle('drainLuckyStatsQueue', () => luckyStats.drainQueue());
+
   ipcMain.removeHandler('getLuckyStatsTournamentUploads');
   ipcMain.handle('getLuckyStatsTournamentUploads', () =>
     luckyStats.getTournamentUploads(),
@@ -1754,9 +1757,6 @@ export default function setupIPCs(
   ipcMain.handle('completeLuckyStatsTournamentUpload', (event, id: string) =>
     luckyStats.completeTournamentUpload(id),
   );
-
-  ipcMain.removeHandler('uploadLuckyStatsNext');
-  ipcMain.handle('uploadLuckyStatsNext', () => luckyStats.testUpload());
 
   ipcMain.removeHandler('copyToClipboard');
   ipcMain.handle('copyToClipboard', (event, text: string) => {

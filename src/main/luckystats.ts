@@ -11,6 +11,7 @@ import path from 'path';
 import { lstat } from 'fs/promises';
 import { pipeline } from 'stream/promises';
 import { request } from 'https';
+import AsyncLock from 'async-lock';
 import {
   CallbackServerStatus,
   LuckyFile,
@@ -21,6 +22,8 @@ import {
   RendererLuckyStatsTournamentUpload,
 } from '../common/types';
 
+const LOCK = new AsyncLock();
+const LOCK_KEY = 'key';
 const LOGIN_SCOPES = ['game-data:upload', 'game-data:status'];
 
 class LuckyError extends Error {
@@ -29,7 +32,7 @@ class LuckyError extends Error {
   statusText: string;
 
   constructor(status: number, statusText: string) {
-    super();
+    super(`${status}: ${statusText}`);
     this.status = status;
     this.statusText = statusText;
   }
@@ -80,6 +83,14 @@ async function computeSha256(filePath: string) {
   return hash.digest('hex');
 }
 
+function wait(timeoutMs: number) {
+  return new Promise<void>((resolve) => {
+    setTimeout(() => {
+      resolve();
+    }, timeoutMs);
+  });
+}
+
 export default class LuckyStats {
   private mainWindow: BrowserWindow;
 
@@ -101,6 +112,8 @@ export default class LuckyStats {
 
   private current: LuckyStatusStatusCurrent | undefined;
 
+  private error: string | undefined;
+
   constructor(mainWindow: BrowserWindow) {
     this.mainWindow = mainWindow;
     this.store = new Store<{ luckyStatsAccessToken: string }>();
@@ -112,6 +125,8 @@ export default class LuckyStats {
     this.accessTokenToUser = new Map();
     this.db = null;
     this.current = undefined;
+
+    this.drainQueue();
   }
 
   async getUser(
@@ -177,7 +192,7 @@ export default class LuckyStats {
         data = await luckyFetch(accessToken, 'me', 'GET');
       } catch (e: unknown) {
         if (e instanceof LuckyError) {
-          if (Math.floor(e.status / 100) === 5) {
+          if (e.status === 429 || (e.status >= 500 && e.status < 600)) {
             throw new Error(e.statusText);
           }
           return null;
@@ -226,6 +241,7 @@ export default class LuckyStats {
       connected: Boolean(await this.getUser()),
       queue: await this.getQueue(),
       current: this.current,
+      error: this.error,
     };
   }
 
@@ -494,6 +510,43 @@ export default class LuckyStats {
     return luckyFiles;
   }
 
+  drainQueue() {
+    return LOCK.acquire(LOCK_KEY, async () => {
+      let timeoutMs = 0;
+      let files = await this.getQueue();
+      while (files.length > 0) {
+        try {
+          // eslint-disable-next-line no-await-in-loop
+          await this.upload(files[0]);
+          timeoutMs = 0;
+        } catch (e: unknown) {
+          if (
+            e instanceof LuckyError &&
+            (e.status === 410 || (e.status >= 500 && e.status < 600))
+          ) {
+            if (timeoutMs === 0) {
+              timeoutMs = 1000;
+            } else if (timeoutMs < 32000) {
+              timeoutMs *= 2;
+            }
+            // eslint-disable-next-line no-await-in-loop
+            await wait(timeoutMs);
+            // eslint-disable-next-line no-continue
+            continue;
+          } else {
+            this.current = undefined;
+            this.error = e instanceof Error ? e.message : 'unknown';
+            // eslint-disable-next-line no-await-in-loop
+            await this.updateStatus();
+            return;
+          }
+        }
+        // eslint-disable-next-line no-await-in-loop
+        files = await this.getQueue();
+      }
+    });
+  }
+
   async enqueue(
     files: Omit<LuckyFile, 'id' | 'luckyStatsUserId' | 'state' | 'uploadId'>[],
   ) {
@@ -540,10 +593,14 @@ export default class LuckyStats {
       });
     })();
     await this.updateStatus();
+    this.drainQueue();
   }
 
-  private async updateCurrent(current: LuckyStatusStatusCurrent | undefined) {
+  private async updateCurrentSuccess(
+    current: LuckyStatusStatusCurrent | undefined,
+  ) {
     this.current = current;
+    this.error = undefined;
     await this.updateStatus();
   }
 
@@ -575,7 +632,7 @@ export default class LuckyStats {
       });
       input.on('data', (chunk) => {
         progress += chunk.length;
-        this.updateCurrent({
+        this.updateCurrentSuccess({
           file,
           progress,
           size,
@@ -794,12 +851,12 @@ export default class LuckyStats {
     }
   }
 
-  async upload(luckyFile: LuckyFile) {
+  private async upload(luckyFile: LuckyFile) {
     if (!this.accessToken) {
       throw new Error('Must connect to LuckyStats');
     }
 
-    await this.updateCurrent({
+    await this.updateCurrentSuccess({
       file: luckyFile,
       progress: 0,
       size: 0,
@@ -811,7 +868,7 @@ export default class LuckyStats {
     ) {
       const filePath = path.join(luckyFile.dirname, luckyFile.basename);
       const { size } = await lstat(filePath);
-      await this.updateCurrent({
+      await this.updateCurrentSuccess({
         file: luckyFile,
         progress: 0,
         size,
@@ -906,19 +963,6 @@ export default class LuckyStats {
     this.getDb()
       .prepare('DELETE FROM files WHERE id = @id')
       .run({ id: luckyFile.id });
-    this.updateCurrent(undefined);
-  }
-
-  async testUpload() {
-    const files = await this.getQueue();
-    try {
-      await this.upload(files[0]);
-    } catch (e: unknown) {
-      if (e instanceof LuckyError) {
-        console.log(`${e.status}: ${e.statusText}`);
-      } else {
-        console.log(e);
-      }
-    }
+    this.updateCurrentSuccess(undefined);
   }
 }

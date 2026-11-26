@@ -324,13 +324,13 @@ const electronHandler = {
     ipcRenderer.invoke('getLuckyStatsStatus'),
   getLuckyStatsUser: (): Promise<LuckyStatsUser | null> =>
     ipcRenderer.invoke('getLuckyStatsUser'),
+  drainLuckyStatsQueue: (): Promise<void> =>
+    ipcRenderer.invoke('drainLuckyStatsQueue'),
   getLuckyStatsTournamentUploads: (): Promise<
     RendererLuckyStatsTournamentUpload[]
   > => ipcRenderer.invoke('getLuckyStatsTournamentUploads'),
   completeLuckyStatsTournamentUpload: (id: string): Promise<void> =>
     ipcRenderer.invoke('completeLuckyStatsTournamentUpload', id),
-  uploadLuckyStatsNext: (): Promise<void> =>
-    ipcRenderer.invoke('uploadLuckyStatsNext'),
   copyToClipboard: (text: string): Promise<void> =>
     ipcRenderer.invoke('copyToClipboard', text),
   getVersion: (): Promise<string> => ipcRenderer.invoke('getVersion'),
