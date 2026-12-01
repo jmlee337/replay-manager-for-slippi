@@ -587,7 +587,7 @@ export default class LuckyStats {
         } catch (e: unknown) {
           if (
             e instanceof LuckyError &&
-            (e.status === 409 ||
+            ((e.status === 409 && e.statusText === 'tournament_finalized') ||
               e.status === 410 ||
               (e.status >= 500 && e.status < 600))
           ) {
