@@ -326,6 +326,10 @@ const electronHandler = {
     ipcRenderer.invoke('getLuckyStatsUser'),
   drainLuckyStatsQueue: (): Promise<void> =>
     ipcRenderer.invoke('drainLuckyStatsQueue'),
+  removeLuckyStatsUpload: (id: number): Promise<void> =>
+    ipcRenderer.invoke('removeLuckyStatsUpload', id),
+  removeLuckyStatsUploads: (tournament: string): Promise<void> =>
+    ipcRenderer.invoke('removeLuckyStatsUploads', tournament),
   getLuckyStatsTournamentUploads: (): Promise<
     RendererLuckyStatsTournamentUpload[]
   > => ipcRenderer.invoke('getLuckyStatsTournamentUploads'),

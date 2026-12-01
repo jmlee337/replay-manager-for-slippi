@@ -137,7 +137,7 @@ export default class LuckyStats {
 
   private current: LuckyStatusStatusCurrent | undefined;
 
-  private error: string | undefined;
+  private error: { message: string; file: LuckyFile } | undefined;
 
   private progressLimiter: Bottleneck;
 
@@ -557,10 +557,16 @@ export default class LuckyStats {
     return LOCK.acquire(LOCK_KEY, async () => {
       let timeoutMs = 0;
       let files = await this.getQueue();
+      if (files.length === 0) {
+        this.error = undefined;
+        return;
+      }
+
       while (files.length > 0) {
+        const [file] = files;
         try {
           // eslint-disable-next-line no-await-in-loop
-          await this.upload(files[0]);
+          await this.upload(file);
           timeoutMs = 0;
         } catch (e: unknown) {
           if (
@@ -580,7 +586,10 @@ export default class LuckyStats {
             continue;
           } else {
             this.current = undefined;
-            this.error = e instanceof Error ? e.message : 'unknown';
+            this.error = {
+              message: e instanceof Error ? e.message : 'unknown',
+              file,
+            };
             // eslint-disable-next-line no-await-in-loop
             await this.updateStatus();
             return;
@@ -1118,5 +1127,26 @@ export default class LuckyStats {
       .run({ id: luckyFile.id });
     this.updateCurrentSuccess(undefined);
     this.updateTournamentUploads();
+  }
+
+  public removeUpload(id: number) {
+    this.getDb().prepare('DELETE FROM files WHERE id = @id').run({ id });
+    this.updateStatus();
+    this.drainQueue();
+  }
+
+  public async removeUploads(tournament: string) {
+    const user = await this.getUser();
+    if (!user) {
+      throw new Error();
+    }
+
+    this.getDb()
+      .prepare(
+        'DELETE FROM files WHERE tournament = @tournament AND luckyStatsUserId = @userId',
+      )
+      .run({ tournament, userId: user.userId });
+    this.updateStatus();
+    this.drainQueue();
   }
 }

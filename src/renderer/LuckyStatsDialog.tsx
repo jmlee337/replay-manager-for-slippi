@@ -18,11 +18,12 @@ import {
   Typography,
 } from '@mui/material';
 import { useEffect, useMemo, useState } from 'react';
-import { FileUpload, FileUploadOff } from '@mui/icons-material';
+import { Delete, FileUpload, FileUploadOff } from '@mui/icons-material';
 import {
   LuckyStatsStatus,
   RendererLuckyStatsTournamentUpload,
   Output,
+  LuckyFile,
 } from '../common/types';
 
 function TournamentUploadListItem({
@@ -91,7 +92,6 @@ function TournamentUploadListItem({
             <DialogActions>
               <Button
                 disabled={completing}
-                color="error"
                 variant="contained"
                 onClick={() => {
                   setOpen(false);
@@ -101,6 +101,7 @@ function TournamentUploadListItem({
               </Button>
               <Button
                 disabled={completing}
+                color="error"
                 variant="contained"
                 onClick={async () => {
                   try {
@@ -147,7 +148,12 @@ export default function LuckyStatsDialog({
       const luckyStatsTournamentUploadsPromise =
         window.electron.getLuckyStatsTournamentUploads();
       setStatus(await luckyStatsStatusPromise);
-      setTournamentUploads(await luckyStatsTournamentUploadsPromise);
+      try {
+        // TODO better offline LuckyStats handling
+        setTournamentUploads(await luckyStatsTournamentUploadsPromise);
+      } catch {
+        // just catch
+      }
     })();
   }, []);
   useEffect(() => {
@@ -176,13 +182,17 @@ export default function LuckyStatsDialog({
   }, [output, status.connected]);
   const filteredQueue = useMemo(
     () =>
-      status.current
-        ? status.queue.filter((file) => file.id !== status.current?.file.id)
-        : status.queue,
+      status.queue.filter(
+        (file) =>
+          file.id !== status.current?.file.id &&
+          file.id !== status.error?.file.id,
+      ),
     [status],
   );
 
   const [open, setOpen] = useState(false);
+  const [fileToDelete, setFileToDelete] = useState<LuckyFile | null>(null);
+  const [removing, setRemoving] = useState(false);
 
   return (
     <>
@@ -233,7 +243,7 @@ export default function LuckyStatsDialog({
             <Tooltip
               title={
                 status.error
-                  ? `LuckyStats error: ${status.error}`
+                  ? `LuckyStats error: ${status.error.message}`
                   : 'Uploading to LuckyStats'
               }
             >
@@ -261,6 +271,7 @@ export default function LuckyStatsDialog({
         </Stack>
       </Stack>
       <Dialog
+        fullWidth
         open={open}
         onClose={() => {
           setOpen(false);
@@ -269,31 +280,52 @@ export default function LuckyStatsDialog({
         <DialogTitle>LuckyStatus Upload Queue</DialogTitle>
         <DialogContent>
           {status.error && (
-            <Alert
-              severity="error"
-              action={
-                <Button
-                  variant="contained"
-                  onClick={() => {
-                    window.electron.drainLuckyStatsQueue();
-                  }}
-                >
-                  Retry
-                </Button>
-              }
-            >
-              Error: {status.error}
-            </Alert>
+            <>
+              <ListItem
+                style={{ padding: '4px 0' }}
+                secondaryAction={
+                  <IconButton
+                    edge="end"
+                    onClick={() => {
+                      setFileToDelete(status.error?.file ?? null);
+                    }}
+                  >
+                    <Delete />
+                  </IconButton>
+                }
+              >
+                <ListItemText style={{ marginRight: '44px' }}>
+                  {status.error.file.basename}
+                </ListItemText>
+              </ListItem>
+              <Alert
+                severity="error"
+                style={{ marginBottom: '8px' }}
+                action={
+                  <Button
+                    variant="contained"
+                    onClick={() => {
+                      window.electron.drainLuckyStatsQueue();
+                    }}
+                  >
+                    Retry
+                  </Button>
+                }
+              >
+                Error: {status.error.message}
+              </Alert>
+            </>
           )}
           {status.current && (
             <>
-              <ListItem disablePadding>
+              <ListItem style={{ padding: '4px 0' }}>
                 <ListItemText>{status.current.file.basename}</ListItemText>
               </ListItem>
               {status.current.progress === status.current.size ? (
-                <LinearProgress />
+                <LinearProgress style={{ marginBottom: '8px' }} />
               ) : (
                 <LinearProgress
+                  style={{ marginBottom: '8px' }}
                   value={(100 * status.current.progress) / status.current.size}
                   variant="determinate"
                 />
@@ -303,8 +335,23 @@ export default function LuckyStatsDialog({
           {filteredQueue.length > 0 && (
             <List disablePadding>
               {filteredQueue.map((file) => (
-                <ListItem key={file.id} disablePadding>
-                  <ListItemText>{file.basename}</ListItemText>
+                <ListItem
+                  key={file.id}
+                  style={{ padding: '4px 0' }}
+                  secondaryAction={
+                    <IconButton
+                      edge="end"
+                      onClick={() => {
+                        setFileToDelete(file);
+                      }}
+                    >
+                      <Delete />
+                    </IconButton>
+                  }
+                >
+                  <ListItemText style={{ marginRight: '44px' }}>
+                    {file.basename}
+                  </ListItemText>
                 </ListItem>
               ))}
             </List>
@@ -334,6 +381,78 @@ export default function LuckyStatsDialog({
             </Typography>
           </div>
         </DialogContent>
+      </Dialog>
+      <Dialog
+        open={Boolean(fileToDelete)}
+        onClose={() => {
+          setFileToDelete(null);
+        }}
+      >
+        <DialogTitle>Remove upload? {fileToDelete?.basename}</DialogTitle>
+        <DialogContent>
+          <DialogContentText>
+            Removing the upload will not delete the replay. Replays can also be{' '}
+            <Link target="_blank" href="https://luckystats.gg/?tab=gamedata">
+              manually uploaded
+            </Link>{' '}
+            to LuckyStats.
+          </DialogContentText>
+          <DialogContentText marginTop="16px">
+            You can also remove all uploads for {fileToDelete?.tournamentName}
+          </DialogContentText>
+        </DialogContent>
+        <DialogActions>
+          <Button
+            variant="contained"
+            onClick={() => {
+              setFileToDelete(null);
+            }}
+          >
+            Cancel
+          </Button>
+          <Button
+            disabled={removing}
+            variant="contained"
+            color="error"
+            onClick={async () => {
+              try {
+                setRemoving(true);
+                await window.electron.removeLuckyStatsUploads(
+                  fileToDelete!.tournament,
+                );
+                setFileToDelete(null);
+              } catch (e: unknown) {
+                if (e instanceof Error) {
+                  showError(e.message);
+                }
+              } finally {
+                setRemoving(false);
+              }
+            }}
+          >
+            Remove All
+          </Button>
+          <Button
+            disabled={removing}
+            variant="contained"
+            color="warning"
+            onClick={async () => {
+              try {
+                setRemoving(true);
+                await window.electron.removeLuckyStatsUpload(fileToDelete!.id);
+                setFileToDelete(null);
+              } catch (e: unknown) {
+                if (e instanceof Error) {
+                  showError(e.message);
+                }
+              } finally {
+                setRemoving(false);
+              }
+            }}
+          >
+            Remove
+          </Button>
+        </DialogActions>
       </Dialog>
     </>
   );
