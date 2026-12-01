@@ -609,6 +609,7 @@ export type LuckyFile = {
   basename: string;
   state: LuckyFileState;
   uploadId: string;
+  idempotencyKey: string;
 };
 
 export type LuckyStatusStatusCurrent = {

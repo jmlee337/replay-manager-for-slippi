@@ -86,10 +86,16 @@ async function luckyFetch(
   );
   const data = await response.json();
   if (!response.ok) {
-    const statusText =
+    let statusText =
       data.error && typeof data.error === 'string'
         ? data.error
         : response.statusText;
+    if (response.status === 429) {
+      const retryAfter = response.headers.get('Retry-After');
+      if (retryAfter) {
+        statusText += ` Retry-After: ${retryAfter} seconds`;
+      }
+    }
     throw new LuckyError(response.status, statusText, data);
   }
   return data;
@@ -532,7 +538,8 @@ export default class LuckyStats {
             dirname TEXT,
             basename TEXT,
             state INTEGER,
-            uploadId TEXT
+            uploadId TEXT,
+            idempotencyKey TEXT
           )`,
         )
         .run();
@@ -567,13 +574,15 @@ export default class LuckyStats {
   drainQueue() {
     return LOCK.acquire(LOCK_KEY, async () => {
       let timeoutMs = 0;
-      let files = this.getQueue();
-      if (files.length === 0) {
-        this.error = undefined;
-        return;
-      }
 
-      while (files.length > 0) {
+      // eslint-disable-next-line no-constant-condition
+      while (true) {
+        const files = this.getQueue();
+        if (files.length === 0) {
+          this.error = undefined;
+          return;
+        }
+
         const [file] = files;
         try {
           // eslint-disable-next-line no-await-in-loop
@@ -595,23 +604,25 @@ export default class LuckyStats {
             await wait(timeoutMs);
             // eslint-disable-next-line no-continue
             continue;
-          } else {
-            this.current = undefined;
-            this.error = {
-              message: e instanceof Error ? e.message : 'unknown',
-              file,
-            };
-            this.updateStatus();
-            return;
           }
+
+          this.current = undefined;
+          this.error = {
+            message: e instanceof Error ? e.message : 'unknown',
+            file,
+          };
+          this.updateStatus();
+          return;
         }
-        files = this.getQueue();
       }
     });
   }
 
   async enqueue(
-    files: Omit<LuckyFile, 'id' | 'luckyStatsUserId' | 'state' | 'uploadId'>[],
+    files: Omit<
+      LuckyFile,
+      'id' | 'luckyStatsUserId' | 'state' | 'uploadId' | 'idempotencyKey'
+    >[],
     mode: Mode,
   ) {
     if (!this.accessToken) {
@@ -639,6 +650,7 @@ export default class LuckyStats {
           luckyStatsUserId,
           state: LuckyFileState.APPROVE,
           uploadId: '',
+          idempotencyKey: randomUUID(),
         };
         db.prepare(
           `INSERT INTO files (
@@ -649,7 +661,8 @@ export default class LuckyStats {
             dirname,
             basename,
             state,
-            uploadId
+            uploadId,
+            idempotencyKey
           ) values (
             @luckyStatsUserId,
             @tournament,
@@ -658,7 +671,8 @@ export default class LuckyStats {
             @dirname,
             @basename,
             @state,
-            @uploadId
+            @uploadId,
+            @idempotencyKey
           )`,
         ).run(luckyFile);
       });
@@ -1043,7 +1057,7 @@ export default class LuckyStats {
                 },
               ],
             },
-            randomUUID(),
+            luckyFile.idempotencyKey,
           );
           ({
             uploadId: luckyFile.uploadId,
