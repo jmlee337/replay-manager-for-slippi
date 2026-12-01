@@ -84,7 +84,7 @@ const electronHandler = {
     subdir: string,
     writeDisplayNames: boolean,
     context: Context | undefined,
-  ): Promise<void> =>
+  ): Promise<string | undefined> =>
     ipcRenderer.invoke(
       'writeReplays',
       fileNames,

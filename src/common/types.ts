@@ -586,6 +586,7 @@ export type LuckyStatsUser = {
 };
 
 export type RendererLuckyStatsTournamentUpload = {
+  totalUploadedSets?: number;
   id: string;
   luckyStatsUserId: string;
   name: string;
@@ -597,6 +598,7 @@ export enum LuckyFileState {
   APPROVE = 1,
   UPLOAD = 2,
   HANDOFF = 3,
+  CANCEL = 4,
 }
 
 export type LuckyFile = {
@@ -607,6 +609,9 @@ export type LuckyFile = {
   setId: string;
   dirname: string;
   basename: string;
+  idempotencyKey: string;
+  offlineId: string | null;
+  privateDir: string | null;
   state: LuckyFileState;
   uploadId: string;
 };

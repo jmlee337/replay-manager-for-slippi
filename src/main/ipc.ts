@@ -128,6 +128,7 @@ import {
   getSelectedOfflineModeSet,
   getSelectedOfflineModeSetChain,
   initOfflineMode,
+  getOfflineSetIds,
   listenForOfflineMode,
   reportOfflineModeSet,
   resetOfflineModeSet,
@@ -158,7 +159,13 @@ export default function setupIPCs(
     hideCopyButton: boolean;
     offlineModePassword: string;
   }>();
-  initOfflineMode(mainWindow);
+  let parryggApiKey = store.has('parryggApiKey')
+    ? (store.get('parryggApiKey') as string)
+    : '';
+  const luckyStats = new LuckyStats(mainWindow, parryggApiKey);
+  initOfflineMode(mainWindow, (slug, ids) =>
+    luckyStats.resolveOfflineSets(`tournament/${slug}`, ids),
+  );
 
   let offlineModePassword = store.get('offlineModePassword', '');
   setOfflineModePassword(offlineModePassword);
@@ -612,10 +619,6 @@ export default function setupIPCs(
     return { ...retReplays, replayLoadCount: currentReplayLoadCount };
   });
 
-  let parryggApiKey = store.has('parryggApiKey')
-    ? (store.get('parryggApiKey') as string)
-    : '';
-  const luckyStats = new LuckyStats(mainWindow, parryggApiKey);
   ipcMain.removeHandler('writeReplays');
   ipcMain.handle(
     'writeReplays',
@@ -634,7 +637,26 @@ export default function setupIPCs(
         throw new Error('copy dir not set');
       }
 
-      const retBasenames = await writeReplays(
+      const offline = mode === Mode.OFFLINE_MODE;
+      const eligibleMode =
+        offline || mode === Mode.STARTGG || mode === Mode.PARRYGG;
+      const connected =
+        luckyStats.connected && eligibleMode && output === Output.ZIP;
+      const bracket = context?.startgg;
+      let tournament = '';
+      if (connected) {
+        if (mode === Mode.PARRYGG) {
+          const id = getCurrentParryggTournament()?.id;
+          if (id) tournament = `parry:${id}`;
+        } else {
+          const slug = offline
+            ? getCurrentOfflineModeTournament().slug
+            : getCurrentTournament()?.slug;
+          if (slug) tournament = `tournament/${slug}`;
+        }
+      }
+      let warning: string | undefined;
+      await writeReplays(
         copyDir,
         host,
         fileNames,
@@ -644,72 +666,51 @@ export default function setupIPCs(
         subdir,
         writeDisplayNames,
         context,
+        connected
+          ? async (basename, zip) => {
+              if (!bracket || !tournament) {
+                warning =
+                  'ZIP copied. Lucky Stats needs tournament and set context. Enable Write context.json and copy again.';
+                return;
+              }
+              if (
+                context!.players.entrant1.length !== 1 ||
+                context!.players.entrant2.length !== 1
+              )
+                return;
+              if (
+                !(mode === Mode.PARRYGG || offline
+                  ? bracket.set.internalId
+                  : bracket.set.id)
+              ) {
+                warning = 'ZIP copied. Lucky Stats needs a confirmed set ID.';
+                return;
+              }
+              try {
+                await luckyStats.enqueueZip(
+                  zip,
+                  basename,
+                  tournament,
+                  bracket,
+                  offline,
+                );
+                if (
+                  offline &&
+                  !bracket.set.id &&
+                  tournament ===
+                    `tournament/${getCurrentOfflineModeTournament().slug}`
+                ) {
+                  luckyStats.resolveOfflineSets(tournament, getOfflineSetIds());
+                }
+              } catch (error) {
+                warning = `ZIP copied. Could not queue the Lucky Stats upload: ${
+                  error instanceof Error ? error.message : error
+                }`;
+              }
+            }
+          : undefined,
       );
-      if (
-        output === Output.ZIP &&
-        context &&
-        context.players.entrant1.length === 1 &&
-        context.players.entrant2.length === 1 &&
-        context.startgg?.set &&
-        (mode === Mode.STARTGG ||
-          mode === Mode.PARRYGG ||
-          mode === Mode.OFFLINE_MODE)
-      ) {
-        let setId = '';
-        if (mode === Mode.STARTGG || mode === Mode.OFFLINE_MODE) {
-          const contextSetId = context.startgg.set.id;
-          if (!contextSetId) {
-            // TODO: may be null for Offline Mode because we don't have the Real set id yet.
-            // We should apply the Real set id and retry when we have it.
-            return;
-          }
-          setId = contextSetId.toString();
-        } else if (mode === Mode.PARRYGG) {
-          const contextInternalSetId = context.startgg.set.internalId;
-          if (
-            !contextInternalSetId ||
-            typeof contextInternalSetId !== 'string'
-          ) {
-            return;
-          }
-          setId = contextInternalSetId;
-        }
-
-        let tournament = '';
-        if (mode === Mode.STARTGG) {
-          const currentStartggTournament = getCurrentTournament();
-          if (!currentStartggTournament) {
-            return;
-          }
-          tournament = `tournament/${currentStartggTournament.slug}`;
-        } else if (mode === Mode.PARRYGG) {
-          const currentParryggTournament = getCurrentParryggTournament();
-          if (!currentParryggTournament) {
-            return;
-          }
-          tournament = `parry:${currentParryggTournament.id}`;
-        } else if (mode === Mode.OFFLINE_MODE) {
-          const currentOfflineModeTournamentSlug =
-            getCurrentOfflineModeTournament().slug;
-          if (!currentOfflineModeTournamentSlug) {
-            return;
-          }
-          tournament = `tournament/${currentOfflineModeTournamentSlug}`;
-        }
-
-        const tournamentName = context.startgg.tournament.name;
-        await luckyStats.enqueue(
-          retBasenames.map((basename) => ({
-            setId,
-            tournament,
-            tournamentName,
-            dirname: copyDir,
-            basename,
-            last: 0,
-          })),
-          mode,
-        );
-      }
+      return warning;
     },
   );
 

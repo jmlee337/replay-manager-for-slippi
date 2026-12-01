@@ -40,7 +40,19 @@ const idToSet = new Map<number, Set>();
 let selectedSetId = 0;
 let tournament = INITIAL_TOURNAMENT;
 let mainWindow: BrowserWindow | undefined;
-export function initOfflineMode(initMainWindow: BrowserWindow) {
+let onSetIds: (slug: string, ids: Map<number, number>) => void;
+export function getOfflineSetIds() {
+  const ids = new Map<number, number>();
+  idToSet.forEach((set, id) => {
+    if (set.sggId) ids.set(id, set.sggId);
+  });
+  return ids;
+}
+export function initOfflineMode(
+  initMainWindow: BrowserWindow,
+  onUpdate: typeof onSetIds,
+) {
+  onSetIds = onUpdate;
   mainWindow = initMainWindow;
   addressOrHost = '';
   error = '';
@@ -74,6 +86,7 @@ function setTournament(newTournament: RendererOfflineModeTournament) {
     selectedSet: getSelectedOfflineModeSet(),
     offlineModeTournament: tournament,
   });
+  if (tournament.slug) onSetIds(tournament.slug, getOfflineSetIds());
 }
 
 export function getOfflineModeStatus(): OfflineModeStatus {
