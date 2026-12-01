@@ -388,7 +388,15 @@ export default function Settings({
             </>
           )}
           <Stack marginTop="8px">
-            <LuckyStatsSettings startggUser={startggUser} />
+            {(mode === Mode.STARTGG ||
+              mode === Mode.PARRYGG ||
+              mode === Mode.OFFLINE_MODE) && (
+              <LuckyStatsSettings
+                mode={mode}
+                startggUser={startggUser}
+                parryggApiKey={parryggApiKey}
+              />
+            )}
             <LabeledCheckbox
               checked={guidedMode}
               label="Use walkthrough mode"

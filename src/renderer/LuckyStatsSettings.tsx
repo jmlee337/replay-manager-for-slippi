@@ -10,17 +10,22 @@ import {
   Typography,
 } from '@mui/material';
 import { useCallback, useEffect, useState } from 'react';
-import { Check, Close, Refresh } from '@mui/icons-material';
+import { Check, Close, Refresh, Warning } from '@mui/icons-material';
 import {
   CallbackServerStatus,
   LuckyStatsUser,
+  Mode,
   StartggUser,
 } from '../common/types';
 
 export default function LuckyStatsSettings({
+  mode,
   startggUser,
+  parryggApiKey,
 }: {
+  mode: Mode;
   startggUser: StartggUser | null;
+  parryggApiKey: string;
 }) {
   const [open, setOpen] = useState(false);
   const [error, setError] = useState('');
@@ -88,21 +93,38 @@ export default function LuckyStatsSettings({
           {!error && user && `Uploading to LuckyStats as: ${user.displayName}`}
           {!error && !user && 'Connect to LuckyStats for automatic uploads'}
         </Typography>
-        {startggUser &&
-          user?.startgg &&
-          (startggUser.userId === Number.parseInt(user.startgg.userId, 10) ? (
-            <Check color="success" />
-          ) : (
-            <Tooltip
-              title={`LuckyStats start.gg link: ${user.startgg.handle} doesn't match`}
-            >
-              <Close color="error" />
-            </Tooltip>
-          ))}
-        {startggUser && user && !user.startgg && (
-          <Tooltip title="No LuckyStats start.gg link">
-            <Close color="error" />
-          </Tooltip>
+        {user && (
+          <>
+            {(mode === Mode.STARTGG || mode === Mode.OFFLINE_MODE) &&
+              !user.startgg && (
+                <Tooltip title="No start.gg link">
+                  <Close color="error" />
+                </Tooltip>
+              )}
+            {mode === Mode.STARTGG &&
+              startggUser &&
+              user.startgg &&
+              (startggUser.userId ===
+              Number.parseInt(user.startgg.userId, 10) ? (
+                <Check color="success" />
+              ) : (
+                <Tooltip
+                  title={`start.gg link (${user.startgg.handle}) doesn't match`}
+                >
+                  <Close color="error" />
+                </Tooltip>
+              ))}
+            {mode === Mode.PARRYGG && parryggApiKey && (
+              <Check color="success" />
+            )}
+            {mode === Mode.OFFLINE_MODE && user.startgg && (
+              <Tooltip
+                title={`Make sure start.gg link (${user.startgg.handle}) has reporter permissions for the tournament`}
+              >
+                <Warning color="warning" />
+              </Tooltip>
+            )}
+          </>
         )}
       </Stack>
       <Stack direction="row" alignItems="center">

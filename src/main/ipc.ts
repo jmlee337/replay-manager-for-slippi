@@ -707,6 +707,7 @@ export default function setupIPCs(
             basename,
             last: 0,
           })),
+          mode,
         );
       }
     },

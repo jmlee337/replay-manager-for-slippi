@@ -20,6 +20,7 @@ import {
   LuckyStatsStatus,
   LuckyStatsUser,
   LuckyStatusStatusCurrent,
+  Mode,
   RendererLuckyStatsTournamentUpload,
 } from '../common/types';
 
@@ -593,6 +594,7 @@ export default class LuckyStats {
 
   async enqueue(
     files: Omit<LuckyFile, 'id' | 'luckyStatsUserId' | 'state' | 'uploadId'>[],
+    mode: Mode,
   ) {
     if (!this.accessToken) {
       return;
@@ -600,6 +602,13 @@ export default class LuckyStats {
 
     const user = await this.getUser();
     if (!user) {
+      return;
+    }
+
+    if (
+      (mode === Mode.STARTGG || mode === Mode.OFFLINE_MODE) &&
+      !user.startgg
+    ) {
       return;
     }
 
