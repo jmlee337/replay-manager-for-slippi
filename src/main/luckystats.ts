@@ -1135,13 +1135,36 @@ export default class LuckyStats {
     this.updateTournamentUploads();
   }
 
-  public removeUpload(id: number) {
-    this.getDb().prepare('DELETE FROM files WHERE id = @id').run({ id });
+  private async deleteUpload(uploadId: string) {
+    await luckyFetch(
+      this.accessToken,
+      this.parryggApiKey,
+      `uploads/${uploadId}`,
+      'DELETE',
+    );
+  }
+
+  async removeUpload(luckyFile: LuckyFile) {
+    await this.deleteUpload(luckyFile.uploadId);
+    this.getDb()
+      .prepare('DELETE FROM files WHERE id = @id')
+      .run({ id: luckyFile.id });
     this.updateStatus();
     this.drainQueue();
   }
 
-  public removeUploads(tournament: string) {
+  async removeUploads(tournament: string) {
+    const tournamentUploads = this.getDb()
+      .prepare(
+        'SELECT * FROM files WHERE WHERE tournament = @tournament AND luckyStatsUserId = @userId',
+      )
+      .all({ tournament, userId: this.userId }) as LuckyFile[];
+    await Promise.all(
+      tournamentUploads.map(async ({ uploadId }) =>
+        this.deleteUpload(uploadId),
+      ),
+    );
+
     this.getDb()
       .prepare(
         'DELETE FROM files WHERE tournament = @tournament AND luckyStatsUserId = @userId',

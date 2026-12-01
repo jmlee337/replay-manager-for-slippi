@@ -438,7 +438,7 @@ export default function LuckyStatsDialog({
             onClick={async () => {
               try {
                 setRemoving(true);
-                await window.electron.removeLuckyStatsUpload(fileToDelete!.id);
+                await window.electron.removeLuckyStatsUpload(fileToDelete!);
                 setFileToDelete(null);
               } catch (e: unknown) {
                 if (e instanceof Error) {

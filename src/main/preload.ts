@@ -32,6 +32,7 @@ import {
   StartggUser,
   LuckyStatsStatus,
   RendererLuckyStatsTournamentUpload,
+  LuckyFile,
 } from '../common/types';
 
 const electronHandler = {
@@ -326,8 +327,8 @@ const electronHandler = {
     ipcRenderer.invoke('getLuckyStatsUser'),
   drainLuckyStatsQueue: (): Promise<void> =>
     ipcRenderer.invoke('drainLuckyStatsQueue'),
-  removeLuckyStatsUpload: (id: number): Promise<void> =>
-    ipcRenderer.invoke('removeLuckyStatsUpload', id),
+  removeLuckyStatsUpload: (file: LuckyFile): Promise<void> =>
+    ipcRenderer.invoke('removeLuckyStatsUpload', file),
   removeLuckyStatsUploads: (tournament: string): Promise<void> =>
     ipcRenderer.invoke('removeLuckyStatsUploads', tournament),
   getLuckyStatsTournamentUploads: (): Promise<

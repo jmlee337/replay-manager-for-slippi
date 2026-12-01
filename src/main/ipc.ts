@@ -34,6 +34,7 @@ import {
   EnforceState,
   EnforceStatus,
   Id,
+  LuckyFile,
   Mode,
   Output,
   ParryggGame,
@@ -1755,8 +1756,8 @@ export default function setupIPCs(
   ipcMain.handle('drainLuckyStatsQueue', () => luckyStats.drainQueue());
 
   ipcMain.removeHandler('removeLuckyStatsUpload');
-  ipcMain.handle('removeLuckyStatsUpload', (event, id: number) =>
-    luckyStats.removeUpload(id),
+  ipcMain.handle('removeLuckyStatsUpload', (event, file: LuckyFile) =>
+    luckyStats.removeUpload(file),
   );
 
   ipcMain.removeHandler('removeLuckyStatsUploads');
