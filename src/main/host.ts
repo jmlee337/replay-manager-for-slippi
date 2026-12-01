@@ -631,6 +631,7 @@ export function startHostServer(): Promise<string> {
             } catch {
               // no existing zip
             }
+            // TODO: send to luckystats?
             await writeFile(`${path.join(copyDir, subdir)}.zip`, event.data);
             const response: HostResponse = {
               ordinal: expectedZip.ordinal,

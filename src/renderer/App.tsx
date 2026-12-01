@@ -1948,7 +1948,6 @@ function Hello() {
             .concat('\n'),
         );
       }
-      // TODO: if lucky stats enabled, detect if tournament is over and prompt to finalize
       setCopySuccess('Success!');
       setTimeout(() => setCopySuccess(''), 5000);
     } finally {
