@@ -20,7 +20,6 @@ import {
   LuckyStatsStatus,
   LuckyStatsUser,
   LuckyStatusStatusCurrent,
-  Mode,
   RendererLuckyStatsTournamentUpload,
 } from '../common/types';
 
@@ -142,7 +141,7 @@ export default class LuckyStats {
 
   private state: string;
 
-  private accessTokenToUser: Map<string, LuckyStatsUser>;
+  private cachedUser: LuckyStatsUser | null;
 
   private db: Database | null;
 
@@ -170,7 +169,7 @@ export default class LuckyStats {
     this.callbackServerStatus = CallbackServerStatus.STOPPED;
     this.challenge = '';
     this.state = '';
-    this.accessTokenToUser = new Map();
+    this.cachedUser = null;
     this.db = null;
     this.current = undefined;
     this.progressLimiter = new Bottleneck({
@@ -194,9 +193,8 @@ export default class LuckyStats {
       return null;
     }
 
-    const cachedUser = this.accessTokenToUser.get(accessToken);
-    if (cachedUser) {
-      return cachedUser;
+    if (this.cachedUser) {
+      return this.cachedUser;
     }
 
     try {
@@ -287,7 +285,7 @@ export default class LuckyStats {
             : undefined,
         parrygg: Array.isArray(parryggAccounts) ? parryggAccounts : [],
       };
-      this.accessTokenToUser.set(accessToken, user);
+      this.cachedUser = user;
       return user;
     } catch {
       return null;
@@ -318,9 +316,7 @@ export default class LuckyStats {
     this.store.set('luckyStatsUserId', this.userId);
 
     this.mainWindow.webContents.send('luckyStatsUser', user);
-    if (user) {
-      this.accessTokenToUser.set(accessToken, user);
-    }
+    this.cachedUser = user;
     this.updateStatus();
   }
 
@@ -618,36 +614,26 @@ export default class LuckyStats {
     });
   }
 
-  async enqueue(
+  enqueue(
     files: Omit<
       LuckyFile,
       'id' | 'luckyStatsUserId' | 'state' | 'uploadId' | 'idempotencyKey'
     >[],
-    mode: Mode,
   ) {
     if (!this.accessToken) {
       return;
     }
 
-    const user = await this.getUser();
-    if (!user) {
+    if (!this.userId) {
       return;
     }
 
-    if (
-      (mode === Mode.STARTGG || mode === Mode.OFFLINE_MODE) &&
-      !user.startgg
-    ) {
-      return;
-    }
-
-    const luckyStatsUserId = user.userId;
     const db = this.getDb();
     db.transaction(() => {
       files.forEach((file) => {
         const luckyFile: Omit<LuckyFile, 'id'> = {
           ...file,
-          luckyStatsUserId,
+          luckyStatsUserId: this.userId,
           state: LuckyFileState.APPROVE,
           uploadId: '',
           idempotencyKey: randomUUID(),

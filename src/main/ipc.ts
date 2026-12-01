@@ -698,7 +698,7 @@ export default function setupIPCs(
         }
 
         const tournamentName = context.startgg.tournament.name;
-        await luckyStats.enqueue(
+        luckyStats.enqueue(
           retBasenames.map((basename) => ({
             setId,
             tournament,
@@ -707,7 +707,6 @@ export default function setupIPCs(
             basename,
             last: 0,
           })),
-          mode,
         );
       }
     },
