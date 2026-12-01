@@ -8,11 +8,12 @@ import { createHash, randomBytes, randomUUID } from 'crypto';
 import { createReadStream, mkdirSync } from 'fs';
 import DatabaseContstructor, { Database } from 'better-sqlite3';
 import path from 'path';
-import { lstat } from 'fs/promises';
+import { lstat, mkdir, rm, writeFile } from 'fs/promises';
 import { pipeline } from 'stream/promises';
 import { request } from 'https';
 import AsyncLock from 'async-lock';
 import Bottleneck from 'bottleneck';
+import patchOfflineContext from './offlineUploadZip';
 import {
   CallbackServerStatus,
   LuckyFile,
@@ -20,7 +21,7 @@ import {
   LuckyStatsStatus,
   LuckyStatsUser,
   LuckyStatusStatusCurrent,
-  Mode,
+  Context,
   RendererLuckyStatsTournamentUpload,
 } from '../common/types';
 
@@ -30,6 +31,8 @@ const LOGIN_SCOPES = ['game-data:upload', 'game-data:status'];
 
 class LuckyError extends Error {
   status: number;
+
+  retryAfterMs = 0;
 
   statusText: string;
 
@@ -47,10 +50,13 @@ class LuckyError extends Error {
   }
 }
 
-type DbLuckyStatsTournamentUpload = Omit<
-  RendererLuckyStatsTournamentUpload,
-  'importRunIds'
->;
+type TournamentRow = {
+  id: string;
+  luckyStatsUserId: string;
+  name: string;
+  summary: string | null;
+  checkedAt: number;
+};
 
 const luckyFetchLimiter = new Bottleneck({
   reservoir: 120,
@@ -84,13 +90,16 @@ async function luckyFetch(
       body: body ? JSON.stringify(body) : null,
     }),
   );
-  const data = await response.json();
+  const data = await response.json().catch(() => null);
   if (!response.ok) {
     const statusText =
-      data.error && typeof data.error === 'string'
+      data?.error && typeof data.error === 'string'
         ? data.error
         : response.statusText;
-    throw new LuckyError(response.status, statusText, data);
+    const error = new LuckyError(response.status, statusText, data);
+    error.retryAfterMs =
+      Number(response.headers.get('Retry-After')) * 1000 || 0;
+    throw error;
   }
   return data;
 }
@@ -104,14 +113,6 @@ async function computeSha256(filePath: string) {
   await pipeline(input, hash);
 
   return hash.digest('hex');
-}
-
-function wait(timeoutMs: number) {
-  return new Promise<void>((resolve) => {
-    setTimeout(() => {
-      resolve();
-    }, timeoutMs);
-  });
 }
 
 export default class LuckyStats {
@@ -146,10 +147,27 @@ export default class LuckyStats {
 
   private progressLimiter: Bottleneck;
 
-  private idToCompletedTournamentUpload: Map<
-    string,
-    RendererLuckyStatsTournamentUpload
-  >;
+  private retryTimer?: ReturnType<typeof setTimeout>;
+
+  private retryDelay = 1000;
+
+  private startDrain() {
+    this.drainQueue().catch((error) =>
+      process.emitWarning(error instanceof Error ? error : String(error)),
+    );
+  }
+
+  private retryLater(minDelay = 0) {
+    if (this.retryTimer) return;
+    this.retryTimer = setTimeout(
+      () => {
+        this.retryTimer = undefined;
+        this.startDrain();
+      },
+      Math.max(minDelay, this.retryDelay),
+    );
+    this.retryDelay = Math.min(32000, this.retryDelay * 2);
+  }
 
   constructor(mainWindow: BrowserWindow, parryggApiKey: string) {
     this.mainWindow = mainWindow;
@@ -172,9 +190,8 @@ export default class LuckyStats {
       highWater: 0,
       strategy: Bottleneck.strategy.OVERFLOW,
     });
-    this.idToCompletedTournamentUpload = new Map();
 
-    this.drainQueue();
+    this.startDrain();
   }
 
   updateParryggApiKey(parryggApiKey: string) {
@@ -281,11 +298,30 @@ export default class LuckyStats {
             : undefined,
         parrygg: Array.isArray(parryggAccounts) ? parryggAccounts : [],
       };
+      if (accessToken === this.accessToken && !this.userId) {
+        this.getDb()
+          .prepare(
+            'UPDATE files SET luckyStatsUserId = ? WHERE luckyStatsUserId = ?',
+          )
+          .run(userId, LuckyStats.pendingOwner(accessToken));
+        this.store.set('luckyStatsUserId', userId);
+        this.userId = userId;
+        this.updateStatus();
+        this.startDrain();
+      }
       this.accessTokenToUser.set(accessToken, user);
       return user;
     } catch {
       return null;
     }
+  }
+
+  private static pendingOwner(token: string) {
+    return `pending-${createHash('sha256').update(token).digest('hex')}`;
+  }
+
+  get connected() {
+    return Boolean(this.accessToken);
   }
 
   getStatus(): LuckyStatsStatus {
@@ -306,11 +342,17 @@ export default class LuckyStats {
     accessToken: string,
     user: LuckyStatsUser | null,
   ) {
+    this.retryDelay = 1000;
+    clearTimeout(this.retryTimer);
+    this.retryTimer = undefined;
+    this.current = undefined;
+    this.error = undefined;
     this.accessToken = accessToken;
     this.store.set('luckyStatsAccessToken', this.accessToken);
     this.userId = user?.userId ?? '';
     this.store.set('luckyStatsUserId', this.userId);
 
+    this.mainWindow.webContents.send('luckyStatsTournamentUploads', []);
     this.mainWindow.webContents.send('luckyStatsUser', user);
     if (user) {
       this.accessTokenToUser.set(accessToken, user);
@@ -470,7 +512,10 @@ export default class LuckyStats {
             return;
           }
 
-          this.updateAccessTokenAndUser(accessToken, newUser);
+          await LOCK.acquire(LOCK_KEY, async () =>
+            this.updateAccessTokenAndUser(accessToken, newUser),
+          );
+          this.startDrain();
           res
             .status(200)
             .send(
@@ -510,7 +555,13 @@ export default class LuckyStats {
   }
 
   logout() {
-    this.updateAccessTokenAndUser('', null);
+    return LOCK.acquire(LOCK_KEY, async () => {
+      clearTimeout(this.retryTimer);
+      this.retryTimer = undefined;
+      this.current = undefined;
+      this.error = undefined;
+      this.updateAccessTokenAndUser('', null);
+    });
   }
 
   private getDb() {
@@ -545,6 +596,27 @@ export default class LuckyStats {
           )`,
         )
         .run();
+      const columns = this.db.pragma('table_info(files)') as { name: string }[];
+      this.db.transaction(() => {
+        ['idempotencyKey', 'offlineId', 'privateDir'].forEach((column) => {
+          if (!columns.some((c) => c.name === column))
+            this.db!.exec(`ALTER TABLE files ADD COLUMN ${column} TEXT`);
+        });
+        this.db!.exec(
+          'UPDATE files SET idempotencyKey = lower(hex(randomblob(16))) WHERE idempotencyKey IS NULL',
+        );
+        // A shared tournament can appear in multiple local accounts.
+        const batchColumns = this.db!.pragma(
+          'table_info(tournamentUploads)',
+        ) as { name: string; pk: number }[];
+        if (!batchColumns.find((c) => c.name === 'luckyStatsUserId')?.pk) {
+          this.db!
+            .exec(`ALTER TABLE tournamentUploads RENAME TO oldTournamentUploads;
+            CREATE TABLE tournamentUploads (id TEXT, luckyStatsUserId TEXT, name TEXT, summary TEXT, checkedAt INTEGER DEFAULT 0, PRIMARY KEY (id, luckyStatsUserId));
+            INSERT INTO tournamentUploads (id, luckyStatsUserId, name) SELECT id, luckyStatsUserId, name FROM oldTournamentUploads;
+            DROP TABLE oldTournamentUploads`);
+        }
+      })();
     }
     return this.db;
   }
@@ -559,112 +631,148 @@ export default class LuckyStats {
     }
 
     const luckyFiles = this.getDb()
-      .prepare('SELECT * FROM files WHERE luckyStatsUserId = @userId')
+      .prepare(
+        'SELECT * FROM files WHERE luckyStatsUserId = @userId ORDER BY id',
+      )
       .all({ userId: this.userId }) as LuckyFile[];
     return luckyFiles;
   }
 
-  drainQueue() {
-    return LOCK.acquire(LOCK_KEY, async () => {
-      let timeoutMs = 0;
-      let files = this.getQueue();
-      if (files.length === 0) {
-        this.error = undefined;
-        return;
-      }
-
-      while (files.length > 0) {
-        const [file] = files;
-        try {
-          // eslint-disable-next-line no-await-in-loop
-          await this.upload(file);
-          timeoutMs = 0;
-        } catch (e: unknown) {
-          if (
-            e instanceof LuckyError &&
-            (e.status === 409 ||
-              e.status === 410 ||
-              (e.status >= 500 && e.status < 600))
-          ) {
-            if (timeoutMs === 0) {
-              timeoutMs = 1000;
-            } else if (timeoutMs < 32000) {
-              timeoutMs *= 2;
-            }
-            // eslint-disable-next-line no-await-in-loop
-            await wait(timeoutMs);
-            // eslint-disable-next-line no-continue
-            continue;
-          } else {
-            this.current = undefined;
-            this.error = {
-              message: e instanceof Error ? e.message : 'unknown',
-              file,
-            };
-            this.updateStatus();
-            return;
-          }
-        }
-        files = this.getQueue();
-      }
-    });
+  async drainQueue() {
+    // Release the lock between files so queued cancellation and logout can run.
+    // eslint-disable-next-line no-await-in-loop
+    while (await LOCK.acquire(LOCK_KEY, () => this.drainOne())) {
+      // The next iteration reads the persisted row again.
+    }
   }
 
-  async enqueue(
-    files: Omit<LuckyFile, 'id' | 'luckyStatsUserId' | 'state' | 'uploadId'>[],
-    mode: Mode,
+  private async drainOne() {
+    if (this.retryTimer || !this.accessToken) return false;
+    if (!this.userId && !(await this.getUser())) {
+      this.retryLater(30000);
+      return false;
+    }
+    const file = this.getQueue().find(
+      (f) => f.setId || f.state === LuckyFileState.CANCEL,
+    );
+    if (!file) {
+      this.updateCurrentSuccess(undefined);
+      return false;
+    }
+    try {
+      if (file.state === LuckyFileState.CANCEL) await this.cancelFile(file);
+      else await this.upload(file);
+      this.retryDelay = 1000;
+      return true;
+    } catch (e) {
+      this.current = undefined;
+      this.error = {
+        message: e instanceof Error ? e.message : 'Upload failed',
+        file,
+      };
+      this.updateStatus();
+      if (
+        e instanceof LuckyError &&
+        (e.status === 429 ||
+          e.status >= 500 ||
+          e.status === 410 ||
+          e.statusText === 'tournament_finalized' ||
+          e.statusText === 'collection_changed' ||
+          e.statusText === 's3_link_expired')
+      ) {
+        this.retryLater(e.retryAfterMs);
+      } else if (e instanceof TypeError && e.message === 'fetch failed') {
+        this.retryLater();
+      }
+      return false;
+    }
+  }
+
+  async enqueueZip(
+    zip: Buffer,
+    basename: string,
+    tournament: string,
+    context: NonNullable<Context['startgg']>,
+    offline: boolean,
   ) {
-    if (!this.accessToken) {
-      return;
-    }
-
-    const user = await this.getUser();
-    if (!user) {
-      return;
-    }
-
-    if (
-      (mode === Mode.STARTGG || mode === Mode.OFFLINE_MODE) &&
-      !user.startgg
-    ) {
-      return;
-    }
-
-    const luckyStatsUserId = user.userId;
+    const token = this.accessToken;
+    if (!token) throw new Error('Connect to Lucky Stats and copy again');
+    const originalOwner = this.userId;
+    const offlineId =
+      offline && !context.set.id ? String(context.set.internalId) : null;
+    const setId = tournament.startsWith('parry:')
+      ? String(context.set.internalId)
+      : String(context.set.id ?? '');
+    const dirname = path.join(
+      app.getPath('userData'),
+      'lucky-uploads',
+      randomUUID(),
+    );
     const db = this.getDb();
+    await mkdir(dirname, { recursive: true, mode: 0o700 });
+    try {
+      await writeFile(path.join(dirname, basename), zip, {
+        flag: 'wx',
+        mode: 0o600,
+      });
+      const owner =
+        this.userId && this.accessToken === token
+          ? this.userId
+          : originalOwner ||
+            this.accessTokenToUser.get(token)?.userId ||
+            LuckyStats.pendingOwner(token);
+      db.prepare(
+        `INSERT INTO files (luckyStatsUserId, tournament, tournamentName, setId, dirname, basename,
+        state, uploadId, idempotencyKey, privateDir, offlineId) VALUES (?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?)`,
+      ).run(
+        owner,
+        tournament,
+        context.tournament.name,
+        setId,
+        dirname,
+        basename,
+        LuckyFileState.APPROVE,
+        randomUUID(),
+        dirname,
+        offlineId,
+      );
+    } catch (error) {
+      await rm(dirname, { recursive: true, force: true });
+      throw error;
+    }
+    this.updateStatus();
+    this.startDrain();
+  }
+
+  resolveOfflineSets(tournament: string, ids: Map<number, number>) {
+    if (!ids.size) return;
+    const db = this.getDb();
+    const pending = db
+      .prepare(
+        "SELECT id, offlineId FROM files WHERE tournament = ? AND setId = '' AND offlineId IS NOT NULL",
+      )
+      .all(tournament) as { id: number; offlineId: string }[];
+    const update = db.prepare('UPDATE files SET setId = ? WHERE id = ?');
+    let changed = false;
     db.transaction(() => {
-      files.forEach((file) => {
-        const luckyFile: Omit<LuckyFile, 'id'> = {
-          ...file,
-          luckyStatsUserId,
-          state: LuckyFileState.APPROVE,
-          uploadId: '',
-        };
-        db.prepare(
-          `INSERT INTO files (
-            luckyStatsUserId,
-            tournament,
-            tournamentName,
-            setId,
-            dirname,
-            basename,
-            state,
-            uploadId
-          ) values (
-            @luckyStatsUserId,
-            @tournament,
-            @tournamentName,
-            @setId,
-            @dirname,
-            @basename,
-            @state,
-            @uploadId
-          )`,
-        ).run(luckyFile);
+      pending.forEach((file) => {
+        const id = ids.get(Number(file.offlineId));
+        if (id) {
+          update.run(String(id), file.id);
+          changed = true;
+        }
       });
     })();
-    this.updateStatus();
-    this.drainQueue();
+    if (changed) {
+      this.updateStatus();
+      this.startDrain();
+    }
+  }
+
+  private async discardFile(file: LuckyFile) {
+    this.getDb().prepare('DELETE FROM files WHERE id = ?').run(file.id);
+    if (file.privateDir)
+      await rm(file.privateDir, { recursive: true, force: true });
   }
 
   private updateCurrentSuccess(current: LuckyStatusStatusCurrent | undefined) {
@@ -697,9 +805,17 @@ export default class LuckyStats {
         if ((statusCode >= 200 && statusCode < 300) || statusCode === 412) {
           resolve();
         } else {
-          reject(new LuckyError(statusCode, res.statusMessage ?? ''));
+          reject(
+            new LuckyError(
+              statusCode,
+              statusCode === 403 ? 's3_link_expired' : res.statusMessage ?? '',
+            ),
+          );
         }
       });
+      req.on('error', () =>
+        reject(new LuckyError(503, 'Upload connection interrupted')),
+      );
       req.on('close', () => {
         input.destroy();
       });
@@ -770,39 +886,60 @@ export default class LuckyStats {
       return [];
     }
 
-    const dbTournamentUploads = this.getDb()
+    const token = this.accessToken;
+    const { userId } = this;
+    const db = this.getDb();
+    const rows = db
       .prepare(
-        'SELECT * FROM tournamentUploads WHERE luckyStatsUserId = @userId',
+        'SELECT * FROM tournamentUploads WHERE luckyStatsUserId = ? ORDER BY checkedAt, id',
       )
-      .all({ userId: this.userId }) as DbLuckyStatsTournamentUpload[];
-    const rendererTournamentUploads = await Promise.all(
-      dbTournamentUploads.map(
-        async (
-          dbTournamentUpload,
-        ): Promise<RendererLuckyStatsTournamentUpload> => {
-          const { imports, status } = await this.getTournamentUpload(
-            dbTournamentUpload.id,
-          );
-          const importRunIds =
-            Array.isArray(imports) &&
-            imports.every(
-              ({ importRunId }) =>
-                importRunId && typeof importRunId === 'string',
-            )
-              ? imports.map(({ importRunId }) => importRunId)
+      .all(userId) as TournamentRow[];
+    // Bound status traffic even on stations with years of tournament history.
+    await Promise.all(
+      rows
+        .filter((row) => Date.now() - row.checkedAt >= 15000)
+        .slice(0, 4)
+        .map(async (row) => {
+          const checked = Date.now();
+          db.prepare(
+            'UPDATE tournamentUploads SET checkedAt = ? WHERE id = ? AND luckyStatsUserId = ?',
+          ).run(checked, row.id, userId);
+          try {
+            const { imports, status, totalUploadedSets } =
+              await this.getTournamentUpload(row.id);
+            const importRunIds = Array.isArray(imports)
+              ? imports
+                  .map((run) => run.importRunId)
+                  .filter((id) => typeof id === 'string')
               : [];
-          return {
-            ...dbTournamentUpload,
-            importRunIds,
-            status: status && typeof status === 'string' ? status : 'unknown',
-          };
-        },
-      ),
+            const summary = JSON.stringify({
+              status,
+              totalUploadedSets,
+              importRunIds,
+            });
+            db.prepare(
+              'UPDATE tournamentUploads SET summary = ? WHERE id = ? AND luckyStatsUserId = ? AND checkedAt = ?',
+            ).run(summary, row.id, userId, checked);
+          } catch {
+            // Keep the last known status available while disconnected.
+          }
+        }),
     );
-    rendererTournamentUploads.push(
-      ...Array.from(this.idToCompletedTournamentUpload.values()),
-    );
-    return rendererTournamentUploads;
+    if (this.accessToken !== token) return [];
+    return (
+      db
+        .prepare(
+          'SELECT * FROM tournamentUploads WHERE luckyStatsUserId = ? ORDER BY rowid DESC',
+        )
+        .all(userId) as TournamentRow[]
+    ).map((row) => ({
+      id: row.id,
+      luckyStatsUserId: userId,
+      name: row.name,
+      status: 'unknown',
+      importRunIds: [],
+      ...(row.summary ? JSON.parse(row.summary) : {}),
+    }));
   }
 
   private async updateTournamentUploads() {
@@ -819,14 +956,13 @@ export default class LuckyStats {
 
     this.getDb()
       .prepare(
-        `REPLACE INTO tournamentUploads (
+        `INSERT INTO tournamentUploads (
           id, luckyStatsUserId, name
         ) VALUES (
           @id, @userId, @name
-        )`,
+        ) ON CONFLICT (id, luckyStatsUserId) DO UPDATE SET name = excluded.name, checkedAt = 0`,
       )
       .run({ id, userId: this.userId, name });
-    this.idToCompletedTournamentUpload.delete(id);
   }
 
   /*
@@ -846,6 +982,10 @@ export default class LuckyStats {
       throw new Error('Must connect to LuckyStats');
     }
 
+    const owner = this.userId;
+    if (owner !== tournamentUpload.luckyStatsUserId)
+      throw new Error('Account changed');
+    const token = this.accessToken;
     const { collectionVersion } = await this.getTournamentUpload(
       tournamentUpload.id,
     );
@@ -853,8 +993,8 @@ export default class LuckyStats {
       throw new Error(`Invalid collectionVersion: ${collectionVersion}`);
     }
 
-    const { importRunIds, status } = await luckyFetch(
-      this.accessToken,
+    const { importRunIds } = await luckyFetch(
+      token,
       this.parryggApiKey,
       `tournaments/${tournamentUpload.id}/complete`,
       'POST',
@@ -864,32 +1004,25 @@ export default class LuckyStats {
       },
     );
 
-    const completedTournamentUpload: RendererLuckyStatsTournamentUpload = {
-      ...tournamentUpload,
-      importRunIds: [],
-      status: 'unknown',
-    };
+    this.getDb()
+      .prepare(
+        'UPDATE tournamentUploads SET summary = ?, checkedAt = 0 WHERE id = ? AND luckyStatsUserId = ?',
+      )
+      .run(
+        JSON.stringify({
+          status: 'submitted',
+          importRunIds: importRunIds ?? [],
+        }),
+        tournamentUpload.id,
+        owner,
+      );
+    if (token !== this.accessToken) return;
     if (Array.isArray(importRunIds)) {
-      importRunIds.forEach((importRunId) => {
-        if (importRunId && typeof importRunId === 'string') {
-          completedTournamentUpload.importRunIds.push(importRunId);
-          shell.openExternal(
-            `https://luckystats.gg/replays/import/${importRunId}`,
-          );
-        }
+      await LuckyStats.openImports({
+        ...tournamentUpload,
+        importRunIds: importRunIds.filter((id) => typeof id === 'string'),
       });
     }
-    if (status && typeof status === 'string') {
-      completedTournamentUpload.status = status;
-    }
-    this.idToCompletedTournamentUpload.set(
-      completedTournamentUpload.id,
-      completedTournamentUpload,
-    );
-    this.getDb()
-      .prepare('DELETE FROM tournamentUploads WHERE id = @id')
-      .run({ id: completedTournamentUpload.id });
-
     await this.updateTournamentUploads();
   }
 
@@ -962,7 +1095,7 @@ export default class LuckyStats {
   private resetLuckyFileState(luckyFile: LuckyFile) {
     this.getDb()
       .prepare(
-        'UPDATE files SET state = @state, uploadId = @uploadId WHERE id = @id',
+        'UPDATE files SET state = @state, uploadId = @uploadId, idempotencyKey = lower(hex(randomblob(16))) WHERE id = @id',
       )
       .run({
         state: LuckyFileState.APPROVE,
@@ -971,7 +1104,7 @@ export default class LuckyStats {
       });
   }
 
-  private async maybeHandle409(e: unknown, luckyFile: LuckyFile) {
+  private async maybeHandle409(e: unknown) {
     if (
       e instanceof LuckyError &&
       e.status === 409 &&
@@ -993,7 +1126,6 @@ export default class LuckyStats {
             collectionVersion,
           },
         );
-        this.resetLuckyFileState(luckyFile);
       }
     }
   }
@@ -1020,6 +1152,16 @@ export default class LuckyStats {
       luckyFile.state === LuckyFileState.UPLOAD
     ) {
       const filePath = path.join(luckyFile.dirname, luckyFile.basename);
+      if (luckyFile.offlineId) {
+        await patchOfflineContext(
+          filePath,
+          luckyFile.offlineId,
+          Number(luckyFile.setId),
+        );
+        this.getDb()
+          .prepare('UPDATE files SET offlineId = NULL WHERE id = ?')
+          .run(luckyFile.id);
+      }
       const { size } = await lstat(filePath);
       let method: string = '';
       let url: string = '';
@@ -1043,8 +1185,16 @@ export default class LuckyStats {
                 },
               ],
             },
-            randomUUID(),
+            luckyFile.idempotencyKey,
           );
+          if (data.handoffAccepted === true || data.status === 'superseded') {
+            this.addTournamentUpload(
+              data.tournamentUploadId,
+              luckyFile.tournamentName,
+            );
+            await this.discardFile(luckyFile);
+            return;
+          }
           ({
             uploadId: luckyFile.uploadId,
             method,
@@ -1052,7 +1202,8 @@ export default class LuckyStats {
             headers,
           } = this.parseLinks(data, luckyFile.tournamentName));
         } catch (e: unknown) {
-          await this.maybeHandle409(e, luckyFile);
+          await this.maybeHandle409(e);
+          this.maybeHandle410(e, luckyFile);
           throw e;
         }
 
@@ -1079,7 +1230,7 @@ export default class LuckyStats {
             luckyFile.tournamentName,
           ));
         } catch (e: unknown) {
-          await this.maybeHandle409(e, luckyFile);
+          await this.maybeHandle409(e);
           this.maybeHandle410(e, luckyFile);
           throw e;
         }
@@ -1090,7 +1241,6 @@ export default class LuckyStats {
         size,
       });
 
-      // we don't need to catch S3 403 cuz we will always use a fresh link
       await this.putS3(luckyFile, url, method, headers);
       this.getDb()
         .prepare('UPDATE files SET state = @state WHERE id = @id')
@@ -1111,7 +1261,7 @@ export default class LuckyStats {
         'POST',
       );
     } catch (e: unknown) {
-      await this.maybeHandle409(e, luckyFile);
+      await this.maybeHandle409(e);
       this.maybeHandle410(e, luckyFile);
       throw e;
     }
@@ -1128,26 +1278,52 @@ export default class LuckyStats {
     }
 
     this.addTournamentUpload(tournamentUploadId, luckyFile.tournamentName);
-    this.getDb()
-      .prepare('DELETE FROM files WHERE id = @id')
-      .run({ id: luckyFile.id });
+    await this.discardFile(luckyFile);
     this.updateCurrentSuccess(undefined);
-    this.updateTournamentUploads();
+    this.updateTournamentUploads().catch(() => {});
   }
 
-  public removeUpload(id: number) {
-    this.getDb().prepare('DELETE FROM files WHERE id = @id').run({ id });
-    this.updateStatus();
-    this.drainQueue();
+  private async cancelFile(file: LuckyFile) {
+    if (file.uploadId) {
+      try {
+        await luckyFetch(
+          this.accessToken,
+          this.parryggApiKey,
+          `uploads/${file.uploadId}`,
+          'DELETE',
+        );
+      } catch (e) {
+        if (!(e instanceof LuckyError && [404, 410].includes(e.status)))
+          throw e;
+      }
+    }
+    await this.discardFile(file);
   }
 
-  public removeUploads(tournament: string) {
-    this.getDb()
-      .prepare(
-        'DELETE FROM files WHERE tournament = @tournament AND luckyStatsUserId = @userId',
-      )
-      .run({ tournament, userId: this.userId });
-    this.updateStatus();
-    this.drainQueue();
+  private async removeMatching(matches: (file: LuckyFile) => boolean) {
+    await LOCK.acquire(LOCK_KEY, async () => {
+      const files = this.getQueue().filter(matches);
+      const db = this.getDb();
+      const mark = db.prepare('UPDATE files SET state = ? WHERE id = ?');
+      db.transaction(() =>
+        files.forEach((file) => mark.run(LuckyFileState.CANCEL, file.id)),
+      )();
+      // Cancel and checkpoint each row before moving to the next.
+      /* eslint-disable no-restricted-syntax, no-await-in-loop */
+      for (const file of files) {
+        await this.cancelFile(file);
+      }
+      /* eslint-enable no-restricted-syntax, no-await-in-loop */
+    });
+    this.updateCurrentSuccess(undefined);
+    this.startDrain();
+  }
+
+  removeUpload(id: number) {
+    return this.removeMatching((file) => file.id === id);
+  }
+
+  removeUploads(tournament: string) {
+    return this.removeMatching((file) => file.tournament === tournament);
   }
 }

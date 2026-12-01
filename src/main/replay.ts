@@ -681,6 +681,7 @@ export async function writeReplays(
   subdir: string,
   writeDisplayNames: boolean,
   context: Context | undefined,
+  onZip?: (basename: string, zip: Buffer) => Promise<void>,
 ) {
   if (fileNames.length > 0 && fileNames.length !== replays.length) {
     throw new Error(
@@ -953,6 +954,8 @@ export async function writeReplays(
         rejections.map((rejection) => rejection.reason).join(', '),
       );
     }
+    if (onZip)
+      await onZip(retBasenames[0] ?? `${sanitizedSubdir}.zip`, zipBuffer);
     return retBasenames;
   }
   return retBasenames;

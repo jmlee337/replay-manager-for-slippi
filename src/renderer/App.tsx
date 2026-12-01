@@ -1911,7 +1911,7 @@ function Hello() {
       );
     }
     try {
-      await window.electron.writeReplays(
+      const uploadWarning = await window.electron.writeReplays(
         fileNames,
         copySettings.output,
         selectedReplays,
@@ -1920,6 +1920,7 @@ function Hello() {
         copySettings.writeDisplayNames,
         context,
       );
+      if (uploadWarning) showErrorDialog([uploadWarning]);
       if (violators && violators.length > 0) {
         const vsStr = `${selectedSet.entrant1Participants
           .map((participant) => participant.displayName)

@@ -36,10 +36,17 @@ function TournamentUploadListItem({
   const [open, setOpen] = useState(false);
   const [completing, setCompleting] = useState(false);
 
+  const count = tournamentUpload.totalUploadedSets;
+  const setCount =
+    count === undefined
+      ? undefined
+      : `${count} ${count === 1 ? 'set' : 'sets'} uploaded`;
+
   return (
     <ListItem disablePadding>
       {tournamentUpload.importRunIds.length > 0 ? (
         <ListItemText
+          secondary={setCount}
           style={{ cursor: 'pointer', textDecoration: 'underline' }}
           sx={{ color: (theme) => theme.palette.primary.main }}
           onClick={() => {
@@ -51,7 +58,9 @@ function TournamentUploadListItem({
           {tournamentUpload.name}
         </ListItemText>
       ) : (
-        <ListItemText>{tournamentUpload.name}</ListItemText>
+        <ListItemText secondary={setCount}>
+          {tournamentUpload.name}
+        </ListItemText>
       )}
       {tournamentUpload.status === 'collecting' && (
         <>
@@ -190,6 +199,26 @@ export default function LuckyStatsDialog({
   );
 
   const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!open || !status.connected) return undefined;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const refresh = async () => {
+      try {
+        const uploads = await window.electron.getLuckyStatsTournamentUploads();
+        if (!cancelled) setTournamentUploads(uploads);
+      } catch {
+        // Retain the last successful status while the station is offline.
+      } finally {
+        if (!cancelled) timer = setTimeout(refresh, 15000);
+      }
+    };
+    refresh();
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [open, status.connected]);
   const [fileToDelete, setFileToDelete] = useState<LuckyFile | null>(null);
   const [removing, setRemoving] = useState(false);
 
@@ -348,7 +377,12 @@ export default function LuckyStatsDialog({
                     </IconButton>
                   }
                 >
-                  <ListItemText style={{ marginRight: '44px' }}>
+                  <ListItemText
+                    secondary={
+                      !file.setId ? 'Waiting for start.gg set ID' : undefined
+                    }
+                    style={{ marginRight: '44px' }}
+                  >
                     {file.basename}
                   </ListItemText>
                 </ListItem>
