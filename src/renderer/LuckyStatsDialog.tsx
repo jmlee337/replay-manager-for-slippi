@@ -3,6 +3,7 @@ import {
   Button,
   CircularProgress,
   Dialog,
+  DialogActions,
   DialogContent,
   DialogContentText,
   DialogTitle,
@@ -31,6 +32,7 @@ function TournamentUploadListItem({
   tournamentUpload: RendererLuckyStatsTournamentUpload;
   showError: (error: string) => void;
 }) {
+  const [open, setOpen] = useState(false);
   const [completing, setCompleting] = useState(false);
 
   return (
@@ -48,31 +50,78 @@ function TournamentUploadListItem({
           {tournamentUpload.name}
         </ListItemText>
       ) : (
-        <ListItemText>tournamentUpload.name</ListItemText>
+        <ListItemText>{tournamentUpload.name}</ListItemText>
       )}
       {tournamentUpload.status === 'collecting' && (
-        <Button
-          disabled={completing}
-          size="small"
-          variant="contained"
-          style={{ marginLeft: '8px' }}
-          onClick={async () => {
-            try {
-              setCompleting(true);
-              await window.electron.completeLuckyStatsTournamentUpload(
-                tournamentUpload,
-              );
-            } catch (e: unknown) {
-              if (e instanceof Error) {
-                showError(e.message);
-              }
-            } finally {
-              setCompleting(false);
-            }
-          }}
-        >
-          Finalize
-        </Button>
+        <>
+          <Button
+            size="small"
+            variant="contained"
+            style={{ marginLeft: '8px' }}
+            onClick={() => {
+              setOpen(true);
+            }}
+          >
+            Finalize
+          </Button>
+          <Dialog
+            open={open}
+            onClose={() => {
+              setOpen(false);
+            }}
+          >
+            <DialogTitle>
+              Manually finalize {tournamentUpload.name} upload?
+            </DialogTitle>
+            <DialogContent>
+              <DialogContentText>
+                Replays will appear on the tournament page automatically after
+                LuckyStats ingests your sets. Manually finalize if you&rsquo;d
+                like to share replays via import link before then. Import links
+                will redirect to the tournament page once LuckyStats ingests
+                your sets.
+              </DialogContentText>
+              <DialogContentText marginTop="16px">
+                Don&rsquo;t manually finalize until you&rsquo;ve collected all
+                replays! If you upload more replays after manually finalizing,
+                they will only be accessible after manually finalizing again via
+                a second import link.
+              </DialogContentText>
+            </DialogContent>
+            <DialogActions>
+              <Button
+                disabled={completing}
+                color="error"
+                variant="contained"
+                onClick={() => {
+                  setOpen(false);
+                }}
+              >
+                Cancel
+              </Button>
+              <Button
+                disabled={completing}
+                variant="contained"
+                onClick={async () => {
+                  try {
+                    setCompleting(true);
+                    await window.electron.completeLuckyStatsTournamentUpload(
+                      tournamentUpload,
+                    );
+                  } catch (e: unknown) {
+                    if (e instanceof Error) {
+                      showError(e.message);
+                    }
+                  } finally {
+                    setCompleting(false);
+                  }
+                }}
+              >
+                Finalize
+              </Button>
+            </DialogActions>
+          </Dialog>
+        </>
       )}
     </ListItem>
   );
