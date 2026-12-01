@@ -1756,9 +1756,9 @@ export default function setupIPCs(
   ipcMain.handle('drainLuckyStatsQueue', () => luckyStats.drainQueue());
 
   ipcMain.removeHandler('removeLuckyStatsUpload');
-  ipcMain.handle('removeLuckyStatsUpload', (event, id: number) => {
-    luckyStats.removeUpload(id);
-  });
+  ipcMain.handle('removeLuckyStatsUpload', (event, id: number) =>
+    luckyStats.removeUpload(id),
+  );
 
   ipcMain.removeHandler('removeLuckyStatsUploads');
   ipcMain.handle('removeLuckyStatsUploads', (event, tournament: string) =>

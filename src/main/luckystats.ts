@@ -119,9 +119,14 @@ export default class LuckyStats {
 
   private parryggApiKey: string;
 
-  private store: Store<{ luckyStatsAccessToken: string }>;
+  private store: Store<{
+    luckyStatsAccessToken: string;
+    luckyStatsUserId: string;
+  }>;
 
   private accessToken: string;
+
+  private userId: string;
 
   private server: Server | null;
 
@@ -149,8 +154,12 @@ export default class LuckyStats {
   constructor(mainWindow: BrowserWindow, parryggApiKey: string) {
     this.mainWindow = mainWindow;
     this.parryggApiKey = parryggApiKey;
-    this.store = new Store<{ luckyStatsAccessToken: string }>();
+    this.store = new Store<{
+      luckyStatsAccessToken: string;
+      luckyStatsUserId: string;
+    }>();
     this.accessToken = this.store.get('luckyStatsAccessToken', '');
+    this.userId = this.store.get('luckyStatsUserId', '');
     this.server = null;
     this.callbackServerStatus = CallbackServerStatus.STOPPED;
     this.challenge = '';
@@ -279,17 +288,17 @@ export default class LuckyStats {
     }
   }
 
-  async getStatus(): Promise<LuckyStatsStatus> {
+  getStatus(): LuckyStatsStatus {
     return {
-      connected: Boolean(await this.getUser()),
-      queue: await this.getQueue(),
+      connected: Boolean(this.userId),
+      queue: this.getQueue(),
       current: this.current,
       error: this.error,
     };
   }
 
-  private async updateStatus() {
-    const status = await this.getStatus();
+  private updateStatus() {
+    const status = this.getStatus();
     this.mainWindow.webContents.send('luckyStatsStatus', status);
   }
 
@@ -299,6 +308,9 @@ export default class LuckyStats {
   ) {
     this.accessToken = accessToken;
     this.store.set('luckyStatsAccessToken', this.accessToken);
+    this.userId = user?.userId ?? '';
+    this.store.set('luckyStatsUserId', this.userId);
+
     this.mainWindow.webContents.send('luckyStatsUser', user);
     if (user) {
       this.accessTokenToUser.set(accessToken, user);
@@ -348,14 +360,14 @@ export default class LuckyStats {
     })();
   }
 
-  async startCallbackServer() {
+  startCallbackServer() {
     if (this.server) {
       return;
     }
 
     this.updateCallbackServerStatus(CallbackServerStatus.STARTING);
     const expressApp = express();
-    this.server = expressApp.listen(async () => {
+    this.server = expressApp.listen(() => {
       if (!this.server) {
         throw new Error('unreachable');
       }
@@ -537,26 +549,25 @@ export default class LuckyStats {
     return this.db;
   }
 
-  async getQueue() {
+  getQueue() {
     if (!this.accessToken) {
       return [];
     }
 
-    const user = await this.getUser();
-    if (!user) {
+    if (!this.userId) {
       return [];
     }
 
     const luckyFiles = this.getDb()
       .prepare('SELECT * FROM files WHERE luckyStatsUserId = @userId')
-      .all({ userId: user.userId }) as LuckyFile[];
+      .all({ userId: this.userId }) as LuckyFile[];
     return luckyFiles;
   }
 
   drainQueue() {
     return LOCK.acquire(LOCK_KEY, async () => {
       let timeoutMs = 0;
-      let files = await this.getQueue();
+      let files = this.getQueue();
       if (files.length === 0) {
         this.error = undefined;
         return;
@@ -590,13 +601,11 @@ export default class LuckyStats {
               message: e instanceof Error ? e.message : 'unknown',
               file,
             };
-            // eslint-disable-next-line no-await-in-loop
-            await this.updateStatus();
+            this.updateStatus();
             return;
           }
         }
-        // eslint-disable-next-line no-await-in-loop
-        files = await this.getQueue();
+        files = this.getQueue();
       }
     });
   }
@@ -654,16 +663,14 @@ export default class LuckyStats {
         ).run(luckyFile);
       });
     })();
-    await this.updateStatus();
+    this.updateStatus();
     this.drainQueue();
   }
 
-  private async updateCurrentSuccess(
-    current: LuckyStatusStatusCurrent | undefined,
-  ) {
+  private updateCurrentSuccess(current: LuckyStatusStatusCurrent | undefined) {
     this.current = current;
     this.error = undefined;
-    await this.updateStatus();
+    this.updateStatus();
   }
 
   private updateCurrentProgress(progress: number) {
@@ -672,7 +679,12 @@ export default class LuckyStats {
     }
 
     this.current.progress = progress;
-    this.progressLimiter.schedule(() => this.updateStatus()).catch(() => {});
+    this.progressLimiter
+      .schedule(() => {
+        this.updateStatus();
+        return Promise.resolve();
+      })
+      .catch(() => {});
   }
 
   private putS3(file: LuckyFile, url: string, method: string, headers: any) {
@@ -754,8 +766,7 @@ export default class LuckyStats {
       return [];
     }
 
-    const user = await this.getUser();
-    if (!user) {
+    if (!this.userId) {
       return [];
     }
 
@@ -763,7 +774,7 @@ export default class LuckyStats {
       .prepare(
         'SELECT * FROM tournamentUploads WHERE luckyStatsUserId = @userId',
       )
-      .all({ userId: user.userId }) as DbLuckyStatsTournamentUpload[];
+      .all({ userId: this.userId }) as DbLuckyStatsTournamentUpload[];
     const rendererTournamentUploads = await Promise.all(
       dbTournamentUploads.map(
         async (
@@ -801,13 +812,8 @@ export default class LuckyStats {
     );
   }
 
-  private async addTournamentUpload(id: string, name: string) {
+  private addTournamentUpload(id: string, name: string) {
     if (!this.accessToken) {
-      return;
-    }
-
-    const user = await this.getUser();
-    if (!user) {
       return;
     }
 
@@ -819,7 +825,7 @@ export default class LuckyStats {
           @id, @userId, @name
         )`,
       )
-      .run({ id, userId: user.userId, name });
+      .run({ id, userId: this.userId, name });
     this.idToCompletedTournamentUpload.delete(id);
   }
 
@@ -1003,7 +1009,7 @@ export default class LuckyStats {
       throw new Error('Must connect to LuckyStats');
     }
 
-    await this.updateCurrentSuccess({
+    this.updateCurrentSuccess({
       file: luckyFile,
       progress: 0,
       size: 0,
@@ -1078,7 +1084,7 @@ export default class LuckyStats {
           throw e;
         }
       }
-      await this.updateCurrentSuccess({
+      this.updateCurrentSuccess({
         file: luckyFile,
         progress: 0,
         size,
@@ -1089,7 +1095,7 @@ export default class LuckyStats {
       this.getDb()
         .prepare('UPDATE files SET state = @state WHERE id = @id')
         .run({ state: LuckyFileState.HANDOFF, id: luckyFile.id });
-      await this.updateCurrentSuccess({
+      this.updateCurrentSuccess({
         file: luckyFile,
         progress: 0,
         size: 0,
@@ -1135,17 +1141,12 @@ export default class LuckyStats {
     this.drainQueue();
   }
 
-  public async removeUploads(tournament: string) {
-    const user = await this.getUser();
-    if (!user) {
-      throw new Error();
-    }
-
+  public removeUploads(tournament: string) {
     this.getDb()
       .prepare(
         'DELETE FROM files WHERE tournament = @tournament AND luckyStatsUserId = @userId',
       )
-      .run({ tournament, userId: user.userId });
+      .run({ tournament, userId: this.userId });
     this.updateStatus();
     this.drainQueue();
   }

@@ -149,7 +149,6 @@ export default function LuckyStatsDialog({
         window.electron.getLuckyStatsTournamentUploads();
       setStatus(await luckyStatsStatusPromise);
       try {
-        // TODO better offline LuckyStats handling
         setTournamentUploads(await luckyStatsTournamentUploadsPromise);
       } catch {
         // just catch
