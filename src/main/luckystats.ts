@@ -1136,6 +1136,9 @@ export default class LuckyStats {
   }
 
   private async deleteUpload(uploadId: string) {
+    if (!uploadId) {
+      return;
+    }
     await luckyFetch(
       this.accessToken,
       this.parryggApiKey,
@@ -1156,7 +1159,7 @@ export default class LuckyStats {
   async removeUploads(tournament: string) {
     const tournamentUploads = this.getDb()
       .prepare(
-        'SELECT * FROM files WHERE WHERE tournament = @tournament AND luckyStatsUserId = @userId',
+        'SELECT * FROM files WHERE tournament = @tournament AND luckyStatsUserId = @userId',
       )
       .all({ tournament, userId: this.userId }) as LuckyFile[];
     await Promise.all(
