@@ -596,9 +596,15 @@ export default class LuckyStats {
   }
 
   logout() {
-    this.updateAccessTokenAndUser('', null);
-    this.idToCompletedTournamentUpload.clear();
-    this.lastTournament = '';
+    LOCK.acquire(LOCK_KEY, () => {
+      if (this.getQueue().length > 0) {
+        throw new Error('Please complete pending uploads before logging out');
+      }
+
+      this.updateAccessTokenAndUser('', null);
+      this.idToCompletedTournamentUpload.clear();
+      this.lastTournament = '';
+    });
   }
 
   private getDb() {
