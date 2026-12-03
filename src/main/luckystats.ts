@@ -962,11 +962,17 @@ export default class LuckyStats {
   private resetLuckyFileState(luckyFile: LuckyFile) {
     this.getDb()
       .prepare(
-        'UPDATE files SET state = @state, uploadId = @uploadId WHERE id = @id',
+        `UPDATE files
+          SET
+            state = @state,
+            uploadId = @uploadId,
+            idempotencyKey = @idempotencyKey
+          WHERE id = @id`,
       )
       .run({
         state: LuckyFileState.APPROVE,
         uploadId: '',
+        idempotencyKey: randomUUID(),
         id: luckyFile.id,
       });
   }
