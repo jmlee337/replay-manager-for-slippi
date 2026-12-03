@@ -597,6 +597,8 @@ export default class LuckyStats {
 
   logout() {
     this.updateAccessTokenAndUser('', null);
+    this.idToCompletedTournamentUpload.clear();
+    this.lastTournament = '';
   }
 
   private getDb() {
@@ -893,9 +895,22 @@ export default class LuckyStats {
         },
       ),
     );
+    const tournamentUploadsToDelete = rendererTournamentUploads.filter(
+      (tournamentUpload) => tournamentUpload.status === 'submitted',
+    );
     rendererTournamentUploads.push(
       ...Array.from(this.idToCompletedTournamentUpload.values()),
     );
+
+    tournamentUploadsToDelete.forEach((tournamentUpload) => {
+      this.idToCompletedTournamentUpload.set(
+        tournamentUpload.id,
+        tournamentUpload,
+      );
+      this.getDb()
+        .prepare('DELETE FROM tournamentUploads WHERE id = @id')
+        .run({ id: tournamentUpload.id });
+    });
     return rendererTournamentUploads;
   }
 
@@ -930,7 +945,7 @@ export default class LuckyStats {
       throw new Error(`Invalid collectionVersion: ${collectionVersion}`);
     }
 
-    const { importRunIds, status } = await luckyFetch(
+    const { importRunIds } = await luckyFetch(
       this.accessToken,
       this.parryggApiKey,
       `tournaments/${tournamentUpload.id}/complete`,
@@ -940,32 +955,15 @@ export default class LuckyStats {
         uploadName: tournamentUpload.name,
       },
     );
-
-    const completedTournamentUpload: RendererLuckyStatsTournamentUpload = {
-      ...tournamentUpload,
-      importRunIds: [],
-      status: 'unknown',
-    };
     if (Array.isArray(importRunIds)) {
       importRunIds.forEach((importRunId) => {
         if (importRunId && typeof importRunId === 'string') {
-          completedTournamentUpload.importRunIds.push(importRunId);
           shell.openExternal(
             `https://luckystats.gg/replays/import/${importRunId}`,
           );
         }
       });
     }
-    if (status && typeof status === 'string') {
-      completedTournamentUpload.status = status;
-    }
-    this.idToCompletedTournamentUpload.set(
-      completedTournamentUpload.id,
-      completedTournamentUpload,
-    );
-    this.getDb()
-      .prepare('DELETE FROM tournamentUploads WHERE id = @id')
-      .run({ id: completedTournamentUpload.id });
 
     await this.updateTournamentUploads();
   }
