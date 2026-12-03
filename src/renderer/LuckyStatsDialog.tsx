@@ -138,6 +138,7 @@ export default function LuckyStatsDialog({
   const [status, setStatus] = useState<LuckyStatsStatus>({
     connected: false,
     queue: [],
+    completed: 0,
   });
   const [tournamentUploads, setTournamentUploads] = useState<
     RendererLuckyStatsTournamentUpload[]
@@ -188,6 +189,16 @@ export default function LuckyStatsDialog({
       ),
     [status],
   );
+  const currentTotal = useMemo(
+    () =>
+      status.completed +
+      (status.current
+        ? status.queue.filter(
+            (file) => file.tournament === status.current!.file.tournament,
+          ).length
+        : 0),
+    [status],
+  );
 
   const [open, setOpen] = useState(false);
   const [fileToDelete, setFileToDelete] = useState<LuckyFile | null>(null);
@@ -200,36 +211,10 @@ export default function LuckyStatsDialog({
         alignItems="center"
         style={{ position: 'relative' }}
       >
-        {status.queue.length > 0 && (
-          <>
-            {status.current &&
-              (status.current.progress === status.current.size ? (
-                <CircularProgress
-                  enableTrackSlot
-                  size="24px"
-                  style={{ position: 'absolute', left: 0 }}
-                />
-              ) : (
-                <CircularProgress
-                  enableTrackSlot
-                  size="24px"
-                  style={{ position: 'absolute', left: 0 }}
-                  value={100 * (status.current.progress / status.current.size)}
-                  variant="determinate"
-                />
-              ))}
-
-            <Typography
-              variant="caption"
-              style={{
-                width: '24px',
-                lineHeight: '24px',
-                textAlign: 'center',
-              }}
-            >
-              {status.queue.length}
-            </Typography>
-          </>
+        {(status.completed > 0 || status.current) && (
+          <Typography variant="caption" style={{ marginRight: '4px' }}>
+            {status.completed}/{currentTotal}
+          </Typography>
         )}
         <Stack
           alignItems="center"
@@ -268,6 +253,22 @@ export default function LuckyStatsDialog({
             </Tooltip>
           )}
         </Stack>
+        {status.current &&
+          (status.current.progress === status.current.size ? (
+            <CircularProgress
+              enableTrackSlot
+              size="40px"
+              style={{ position: 'absolute', right: 0, zIndex: -1 }}
+            />
+          ) : (
+            <CircularProgress
+              enableTrackSlot
+              size="40px"
+              style={{ position: 'absolute', right: 0, zIndex: -1 }}
+              value={100 * (status.current.progress / status.current.size)}
+              variant="determinate"
+            />
+          ))}
       </Stack>
       <Dialog
         fullWidth

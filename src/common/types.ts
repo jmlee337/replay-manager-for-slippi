@@ -626,6 +626,7 @@ export type LuckyStatsStatus = {
     message: string;
     file: LuckyFile;
   };
+  completed: number;
 };
 
 export type StartggUser = {
