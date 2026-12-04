@@ -35,10 +35,12 @@ function TournamentUploadListItem({
 }) {
   const [open, setOpen] = useState(false);
   const [completing, setCompleting] = useState(false);
-
-  return (
-    <ListItem disablePadding>
-      {tournamentUpload.importRunIds.length > 0 ? (
+  const listItemText = useMemo(() => {
+    if (
+      tournamentUpload.status === 'submitted' &&
+      tournamentUpload.importRunIds.length > 0
+    ) {
+      return (
         <ListItemText
           style={{ cursor: 'pointer', textDecoration: 'underline' }}
           sx={{ color: (theme) => theme.palette.primary.main }}
@@ -50,9 +52,23 @@ function TournamentUploadListItem({
         >
           {tournamentUpload.name}
         </ListItemText>
-      ) : (
-        <ListItemText>{tournamentUpload.name}</ListItemText>
-      )}
+      );
+    }
+    if (tournamentUpload.liveUrl) {
+      return (
+        <ListItemText>
+          <Link target="_blank" href={tournamentUpload.liveUrl}>
+            {tournamentUpload.name}
+          </Link>
+        </ListItemText>
+      );
+    }
+    return <ListItemText>{tournamentUpload.name}</ListItemText>;
+  }, [tournamentUpload]);
+
+  return (
+    <ListItem disablePadding>
+      {listItemText}
       {tournamentUpload.status === 'collecting' && (
         <>
           <Button

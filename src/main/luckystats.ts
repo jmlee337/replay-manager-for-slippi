@@ -48,7 +48,7 @@ class LuckyError extends Error {
 
 type DbLuckyStatsTournamentUpload = Omit<
   RendererLuckyStatsTournamentUpload,
-  'importRunIds'
+  'importRunIds' | 'liveUrl'
 >;
 
 type DbCompleted = {
@@ -882,7 +882,7 @@ export default class LuckyStats {
         async (
           dbTournamentUpload,
         ): Promise<RendererLuckyStatsTournamentUpload> => {
-          const { imports, status } = await this.getTournamentUpload(
+          const { imports, status, liveUrl } = await this.getTournamentUpload(
             dbTournamentUpload.id,
           );
           const importRunIds =
@@ -896,6 +896,7 @@ export default class LuckyStats {
           return {
             ...dbTournamentUpload,
             importRunIds,
+            liveUrl: liveUrl ?? '',
             status: status && typeof status === 'string' ? status : 'unknown',
           };
         },
