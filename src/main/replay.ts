@@ -153,27 +153,20 @@ function maybeFixWinner(
   }
 }
 
-const HANDWARMER_SAMPLE_COUNT = 10;
+const HANDWARMER_SAMPLE_COUNT = 12;
 const HANDWARMER_SAMPLE_CHUNK_BYTES = 2048;
-const HANDWARMER_SPARSE_DAMAGE_THRESHOLD = 120;
-const HANDWARMER_SPARSE_PLAYER_DAMAGE_MIN = 20;
-const HANDWARMER_EXACT_DAMAGE_THRESHOLD = 80;
-const HANDWARMER_SD_PERCENT_MAX = 15;
-const HANDWARMER_SD_COUNT_THRESHOLD = 3;
-const HANDWARMER_SD_DAMAGE_THRESHOLD = 150;
+const HANDWARMER_MIN_SAMPLED_DAMAGE = 100;
 
 /**
- * Two-stage raw-Buffer handwarmer check (e.g. pause-off 4-SD handwarmers > 1 min):
- *  1. Sparse sampling: reads up to 10 tiny 2 KB chunks across the event stream and
- *     short-circuits as a real game as soon as sampled combat exceeds threshold.
- *  2. Exact byte-jump fallback: only runs on the ~3% of files that don't short-circuit
- *     in Stage 1, computing exact total damage and low-percent (< 15%) SD count.
+ * Sparse random-access handwarmer check (e.g. pause-off 4-SD handwarmers > 1 min).
+ * Samples up to 12 tiny 2 KB chunks across the event stream, tracks each player's
+ * max sampled percent from frame-aligned PostFrameUpdate (0x38) records, and
+ * short-circuits as a real game as soon as combined sampled percent >= 100.
  */
 async function isLikelyHandwarmer(
   fileHandle: FileHandle,
   rawEventsStart: number,
   gameEndOffset: number,
-  payloadSizes: Map<number, number>,
   postFrameUpdateSize: number,
 ): Promise<boolean> {
   const span = gameEndOffset - rawEventsStart;
@@ -181,13 +174,11 @@ async function isLikelyHandwarmer(
     return false;
   }
 
-  // Stage 1: sparse random-access sampling
   const chunk = Buffer.allocUnsafe(HANDWARMER_SAMPLE_CHUNK_BYTES);
   const maxPct = [0, 0, 0, 0];
-  const minStocks = [4, 4, 4, 4];
 
   for (let s = 0; s < HANDWARMER_SAMPLE_COUNT; s += 1) {
-    const frac = 0.15 + (s / (HANDWARMER_SAMPLE_COUNT - 1)) * 0.77;
+    const frac = 0.12 + (s / (HANDWARMER_SAMPLE_COUNT - 1)) * 0.8;
     const offset = rawEventsStart + Math.floor(span * frac);
     const len = Math.min(HANDWARMER_SAMPLE_CHUNK_BYTES, gameEndOffset - offset);
     if (len >= postFrameUpdateSize * 2) {
@@ -215,94 +206,24 @@ async function isLikelyHandwarmer(
             (chunk[nextPos] === 0x38 || chunk[nextPos] === 0x3c) &&
             chunk.readInt32BE(nextPos + 1) === frame;
           if (aligned) {
-            if (isFollower === 0) {
-              if (pct > maxPct[pIdx]) {
-                maxPct[pIdx] = pct;
-              }
-              if (stocks < minStocks[pIdx]) {
-                minStocks[pIdx] = stocks;
-              }
+            if (isFollower === 0 && pct > maxPct[pIdx]) {
+              maxPct[pIdx] = pct;
             }
             i += postFrameUpdateSize - 1;
           }
         }
       }
 
-      const totalSampledMax = maxPct[0] + maxPct[1] + maxPct[2] + maxPct[3];
-      const playersDamaged = maxPct.filter(
-        (v) => v >= HANDWARMER_SPARSE_PLAYER_DAMAGE_MIN,
-      ).length;
-      const minStocksSeen = Math.min(...minStocks);
       if (
-        totalSampledMax >= HANDWARMER_SPARSE_DAMAGE_THRESHOLD &&
-        (playersDamaged >= 2 || minStocksSeen <= 2)
+        maxPct[0] + maxPct[1] + maxPct[2] + maxPct[3] >=
+        HANDWARMER_MIN_SAMPLED_DAMAGE
       ) {
         return false;
       }
     }
   }
 
-  // Stage 2: exact byte-jump scan on the raw event stream
-  const buf = Buffer.allocUnsafe(span);
-  let bytesRead = 0;
-  while (bytesRead < span) {
-    // eslint-disable-next-line no-await-in-loop
-    const r = await fileHandle.read(
-      buf,
-      bytesRead,
-      span - bytesRead,
-      rawEventsStart + bytesRead,
-    );
-    if (r.bytesRead === 0) {
-      break;
-    }
-    bytesRead += r.bytesRead;
-  }
-
-  const prevPct = new Float64Array([-1, -1, -1, -1]);
-  const prevStocks = new Int8Array([-1, -1, -1, -1]);
-  const lowPctSDs = new Int16Array(4);
-  let totalDamage = 0;
-
-  let pos = 0;
-  while (pos < bytesRead) {
-    const op = buf[pos];
-    const sz = payloadSizes.get(op);
-    if (!sz) {
-      break;
-    }
-    if (op === 0x38 && pos + 0x22 <= bytesRead && buf[pos + 6] === 0) {
-      const p = buf[pos + 5];
-      if (p < 4) {
-        const pct = buf.readFloatBE(pos + 0x16);
-        const stocks = buf[pos + 0x21];
-        if (prevStocks[p] !== -1) {
-          if (stocks < prevStocks[p]) {
-            if (prevPct[p] >= 0 && prevPct[p] < HANDWARMER_SD_PERCENT_MAX) {
-              lowPctSDs[p] += 1;
-            }
-          } else if (pct > prevPct[p] && pct - prevPct[p] < 200) {
-            totalDamage += pct - prevPct[p];
-          }
-        }
-        prevPct[p] = pct;
-        prevStocks[p] = stocks;
-      }
-    }
-    pos += sz + 1;
-  }
-
-  const maxLowPctSDs = Math.max(
-    lowPctSDs[0],
-    lowPctSDs[1],
-    lowPctSDs[2],
-    lowPctSDs[3],
-  );
-  return (
-    totalDamage < HANDWARMER_EXACT_DAMAGE_THRESHOLD ||
-    (maxLowPctSDs >= HANDWARMER_SD_COUNT_THRESHOLD &&
-      totalDamage < HANDWARMER_SD_DAMAGE_THRESHOLD)
-  );
+  return true;
 }
 
 export async function getReplaysInDir(dir: string): Promise<{
@@ -703,7 +624,6 @@ export async function getReplaysInDir(dir: string): Promise<{
               fileHandle,
               17 + payloadsSize + gameStartSize,
               gameEndOffset,
-              payloadSizes,
               postFrameUpdateSize,
             ))
           ) {
