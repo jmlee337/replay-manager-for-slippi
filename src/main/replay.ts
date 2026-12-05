@@ -7,6 +7,7 @@ import {
   access,
   stat,
   readFile,
+  FileHandle,
 } from 'fs/promises';
 import path from 'path';
 import iconv from 'iconv-lite';
@@ -150,6 +151,158 @@ function maybeFixWinner(
       })[0].isWinner = true;
     }
   }
+}
+
+const HANDWARMER_SAMPLE_COUNT = 10;
+const HANDWARMER_SAMPLE_CHUNK_BYTES = 2048;
+const HANDWARMER_SPARSE_DAMAGE_THRESHOLD = 120;
+const HANDWARMER_SPARSE_PLAYER_DAMAGE_MIN = 20;
+const HANDWARMER_EXACT_DAMAGE_THRESHOLD = 80;
+const HANDWARMER_SD_PERCENT_MAX = 15;
+const HANDWARMER_SD_COUNT_THRESHOLD = 3;
+const HANDWARMER_SD_DAMAGE_THRESHOLD = 150;
+
+/**
+ * Two-stage raw-Buffer handwarmer check (e.g. pause-off 4-SD handwarmers > 1 min):
+ *  1. Sparse sampling: reads up to 10 tiny 2 KB chunks across the event stream and
+ *     short-circuits as a real game as soon as sampled combat exceeds threshold.
+ *  2. Exact byte-jump fallback: only runs on the ~3% of files that don't short-circuit
+ *     in Stage 1, computing exact total damage and low-percent (< 15%) SD count.
+ */
+async function isLikelyHandwarmer(
+  fileHandle: FileHandle,
+  rawEventsStart: number,
+  gameEndOffset: number,
+  payloadSizes: Map<number, number>,
+  postFrameUpdateSize: number,
+): Promise<boolean> {
+  const span = gameEndOffset - rawEventsStart;
+  if (span <= 0 || postFrameUpdateSize <= 0x22) {
+    return false;
+  }
+
+  // Stage 1: sparse random-access sampling
+  const chunk = Buffer.allocUnsafe(HANDWARMER_SAMPLE_CHUNK_BYTES);
+  const maxPct = [0, 0, 0, 0];
+  const minStocks = [4, 4, 4, 4];
+
+  for (let s = 0; s < HANDWARMER_SAMPLE_COUNT; s += 1) {
+    const frac = 0.15 + (s / (HANDWARMER_SAMPLE_COUNT - 1)) * 0.77;
+    const offset = rawEventsStart + Math.floor(span * frac);
+    const len = Math.min(HANDWARMER_SAMPLE_CHUNK_BYTES, gameEndOffset - offset);
+    if (len >= postFrameUpdateSize * 2) {
+      // eslint-disable-next-line no-await-in-loop
+      const res = await fileHandle.read(chunk, 0, len, offset);
+      const limit = res.bytesRead - postFrameUpdateSize;
+      for (let i = 0; i <= limit; i += 1) {
+        if (chunk[i] === 0x38) {
+          const frame = chunk.readInt32BE(i + 1);
+          const pIdx = chunk[i + 5];
+          const isFollower = chunk[i + 6];
+          const stocks = chunk[i + 0x21];
+          const pct = chunk.readFloatBE(i + 0x16);
+          const nextPos = i + postFrameUpdateSize;
+          const aligned =
+            frame >= -123 &&
+            frame <= 28800 &&
+            pIdx <= 3 &&
+            (isFollower === 0 || isFollower === 1) &&
+            stocks <= 4 &&
+            Number.isFinite(pct) &&
+            pct >= 0 &&
+            pct <= 999 &&
+            nextPos + 5 <= res.bytesRead &&
+            (chunk[nextPos] === 0x38 || chunk[nextPos] === 0x3c) &&
+            chunk.readInt32BE(nextPos + 1) === frame;
+          if (aligned) {
+            if (isFollower === 0) {
+              if (pct > maxPct[pIdx]) {
+                maxPct[pIdx] = pct;
+              }
+              if (stocks < minStocks[pIdx]) {
+                minStocks[pIdx] = stocks;
+              }
+            }
+            i += postFrameUpdateSize - 1;
+          }
+        }
+      }
+
+      const totalSampledMax = maxPct[0] + maxPct[1] + maxPct[2] + maxPct[3];
+      const playersDamaged = maxPct.filter(
+        (v) => v >= HANDWARMER_SPARSE_PLAYER_DAMAGE_MIN,
+      ).length;
+      const minStocksSeen = Math.min(...minStocks);
+      if (
+        totalSampledMax >= HANDWARMER_SPARSE_DAMAGE_THRESHOLD &&
+        (playersDamaged >= 2 || minStocksSeen <= 2)
+      ) {
+        return false;
+      }
+    }
+  }
+
+  // Stage 2: exact byte-jump scan on the raw event stream
+  const buf = Buffer.allocUnsafe(span);
+  let bytesRead = 0;
+  while (bytesRead < span) {
+    // eslint-disable-next-line no-await-in-loop
+    const r = await fileHandle.read(
+      buf,
+      bytesRead,
+      span - bytesRead,
+      rawEventsStart + bytesRead,
+    );
+    if (r.bytesRead === 0) {
+      break;
+    }
+    bytesRead += r.bytesRead;
+  }
+
+  const prevPct = new Float64Array([-1, -1, -1, -1]);
+  const prevStocks = new Int8Array([-1, -1, -1, -1]);
+  const lowPctSDs = new Int16Array(4);
+  let totalDamage = 0;
+
+  let pos = 0;
+  while (pos < bytesRead) {
+    const op = buf[pos];
+    const sz = payloadSizes.get(op);
+    if (!sz) {
+      break;
+    }
+    if (op === 0x38 && pos + 0x22 <= bytesRead && buf[pos + 6] === 0) {
+      const p = buf[pos + 5];
+      if (p < 4) {
+        const pct = buf.readFloatBE(pos + 0x16);
+        const stocks = buf[pos + 0x21];
+        if (prevStocks[p] !== -1) {
+          if (stocks < prevStocks[p]) {
+            if (prevPct[p] >= 0 && prevPct[p] < HANDWARMER_SD_PERCENT_MAX) {
+              lowPctSDs[p] += 1;
+            }
+          } else if (pct > prevPct[p] && pct - prevPct[p] < 200) {
+            totalDamage += pct - prevPct[p];
+          }
+        }
+        prevPct[p] = pct;
+        prevStocks[p] = stocks;
+      }
+    }
+    pos += sz + 1;
+  }
+
+  const maxLowPctSDs = Math.max(
+    lowPctSDs[0],
+    lowPctSDs[1],
+    lowPctSDs[2],
+    lowPctSDs[3],
+  );
+  return (
+    totalDamage < HANDWARMER_EXACT_DAMAGE_THRESHOLD ||
+    (maxLowPctSDs >= HANDWARMER_SD_COUNT_THRESHOLD &&
+      totalDamage < HANDWARMER_SD_DAMAGE_THRESHOLD)
+  );
 }
 
 export async function getReplaysInDir(dir: string): Promise<{
@@ -544,6 +697,17 @@ export async function getReplaysInDir(dir: string): Promise<{
             invalidReasons.push('Game duration less than 1 minute.');
           } else if (lastFrame === 3600 && gameEnd[1] === 1) {
             invalidReasons.push('1 minute timed game.');
+          } else if (
+            invalidReasons.length === 0 &&
+            (await isLikelyHandwarmer(
+              fileHandle,
+              17 + payloadsSize + gameStartSize,
+              gameEndOffset,
+              payloadSizes,
+              postFrameUpdateSize,
+            ))
+          ) {
+            invalidReasons.push('Likely handwarmer (minimal damage).');
           }
           let startAt: Date | undefined = new Date(obj.metadata.startAt);
           if (!startAt || Number.isNaN(startAt.getTime())) {
