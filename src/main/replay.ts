@@ -7,6 +7,7 @@ import {
   access,
   stat,
   readFile,
+  FileHandle,
 } from 'fs/promises';
 import path from 'path';
 import iconv from 'iconv-lite';
@@ -150,6 +151,71 @@ function maybeFixWinner(
       })[0].isWinner = true;
     }
   }
+}
+
+const HANDWARMER_SAMPLE_COUNT = 12;
+const HANDWARMER_SAMPLE_CHUNK_BYTES = 2048;
+const HANDWARMER_MIN_SAMPLED_PERCENT = 50;
+
+/**
+ * Sparse random-access handwarmer check (e.g. pause-off 4-SD handwarmers > 1 min).
+ * Samples up to 12 tiny 2 KB chunks across the event stream and short-circuits as
+ * a real game as soon as any player's sampled percent is >= 50 (works identically
+ * for singles and doubles).
+ */
+async function isLikelyHandwarmer(
+  fileHandle: FileHandle,
+  rawEventsStart: number,
+  gameEndOffset: number,
+  postFrameUpdateSize: number,
+): Promise<boolean> {
+  const span = gameEndOffset - rawEventsStart;
+  if (span <= 0 || postFrameUpdateSize <= 0x22) {
+    return false;
+  }
+
+  const chunk = Buffer.allocUnsafe(HANDWARMER_SAMPLE_CHUNK_BYTES);
+
+  for (let s = 0; s < HANDWARMER_SAMPLE_COUNT; s += 1) {
+    const frac = 0.12 + (s / (HANDWARMER_SAMPLE_COUNT - 1)) * 0.8;
+    const offset = rawEventsStart + Math.floor(span * frac);
+    const len = Math.min(HANDWARMER_SAMPLE_CHUNK_BYTES, gameEndOffset - offset);
+    if (len >= postFrameUpdateSize * 2) {
+      // eslint-disable-next-line no-await-in-loop
+      const res = await fileHandle.read(chunk, 0, len, offset);
+      const limit = res.bytesRead - postFrameUpdateSize;
+      for (let i = 0; i <= limit; i += 1) {
+        if (chunk[i] === 0x38) {
+          const frame = chunk.readInt32BE(i + 1);
+          const pIdx = chunk[i + 5];
+          const isFollower = chunk[i + 6];
+          const stocks = chunk[i + 0x21];
+          const pct = chunk.readFloatBE(i + 0x16);
+          const nextPos = i + postFrameUpdateSize;
+          const aligned =
+            frame >= -123 &&
+            frame <= 28800 &&
+            pIdx <= 3 &&
+            (isFollower === 0 || isFollower === 1) &&
+            stocks <= 4 &&
+            Number.isFinite(pct) &&
+            pct >= 0 &&
+            pct <= 999 &&
+            nextPos + 5 <= res.bytesRead &&
+            (chunk[nextPos] === 0x38 || chunk[nextPos] === 0x3c) &&
+            chunk.readInt32BE(nextPos + 1) === frame;
+          if (aligned) {
+            if (isFollower === 0 && pct >= HANDWARMER_MIN_SAMPLED_PERCENT) {
+              return false;
+            }
+            i += postFrameUpdateSize - 1;
+          }
+        }
+      }
+    }
+  }
+
+  return true;
 }
 
 export async function getReplaysInDir(dir: string): Promise<{
@@ -544,6 +610,16 @@ export async function getReplaysInDir(dir: string): Promise<{
             invalidReasons.push('Game duration less than 1 minute.');
           } else if (lastFrame === 3600 && gameEnd[1] === 1) {
             invalidReasons.push('1 minute timed game.');
+          } else if (
+            invalidReasons.length === 0 &&
+            (await isLikelyHandwarmer(
+              fileHandle,
+              17 + payloadsSize + gameStartSize,
+              gameEndOffset,
+              postFrameUpdateSize,
+            ))
+          ) {
+            invalidReasons.push('Likely handwarmer (minimal damage).');
           }
           let startAt: Date | undefined = new Date(obj.metadata.startAt);
           if (!startAt || Number.isNaN(startAt.getTime())) {
