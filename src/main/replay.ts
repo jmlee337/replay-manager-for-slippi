@@ -155,13 +155,13 @@ function maybeFixWinner(
 
 const HANDWARMER_SAMPLE_COUNT = 12;
 const HANDWARMER_SAMPLE_CHUNK_BYTES = 2048;
-const HANDWARMER_MIN_SAMPLED_DAMAGE = 100;
+const HANDWARMER_MIN_SAMPLED_PERCENT = 50;
 
 /**
  * Sparse random-access handwarmer check (e.g. pause-off 4-SD handwarmers > 1 min).
- * Samples up to 12 tiny 2 KB chunks across the event stream, tracks each player's
- * max sampled percent from frame-aligned PostFrameUpdate (0x38) records, and
- * short-circuits as a real game as soon as combined sampled percent >= 100.
+ * Samples up to 12 tiny 2 KB chunks across the event stream and short-circuits as
+ * a real game as soon as any player's sampled percent is >= 50 (works identically
+ * for singles and doubles).
  */
 async function isLikelyHandwarmer(
   fileHandle: FileHandle,
@@ -175,7 +175,6 @@ async function isLikelyHandwarmer(
   }
 
   const chunk = Buffer.allocUnsafe(HANDWARMER_SAMPLE_CHUNK_BYTES);
-  const maxPct = [0, 0, 0, 0];
 
   for (let s = 0; s < HANDWARMER_SAMPLE_COUNT; s += 1) {
     const frac = 0.12 + (s / (HANDWARMER_SAMPLE_COUNT - 1)) * 0.8;
@@ -206,19 +205,12 @@ async function isLikelyHandwarmer(
             (chunk[nextPos] === 0x38 || chunk[nextPos] === 0x3c) &&
             chunk.readInt32BE(nextPos + 1) === frame;
           if (aligned) {
-            if (isFollower === 0 && pct > maxPct[pIdx]) {
-              maxPct[pIdx] = pct;
+            if (isFollower === 0 && pct >= HANDWARMER_MIN_SAMPLED_PERCENT) {
+              return false;
             }
             i += postFrameUpdateSize - 1;
           }
         }
-      }
-
-      if (
-        maxPct[0] + maxPct[1] + maxPct[2] + maxPct[3] >=
-        HANDWARMER_MIN_SAMPLED_DAMAGE
-      ) {
-        return false;
       }
     }
   }
