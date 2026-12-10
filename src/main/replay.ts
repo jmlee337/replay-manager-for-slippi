@@ -157,18 +157,13 @@ export async function getReplaysInDir(dir: string): Promise<{
   replays: Replay[];
   invalidReplays: InvalidReplay[];
 }> {
-  let dirents: Dirent<string>[] = [];
   try {
-    dirents = await await readdir(dir, { withFileTypes: true });
+    await stat(dir);
   } catch (e: unknown) {
-    if (e instanceof Error) {
-      if ((e as any).code === 'ENOENT') {
-        return { exists: false, replays: [], invalidReplays: [] };
-      }
-    }
-    throw e;
+    return { exists: false, replays: [], invalidReplays: [] };
   }
 
+  const dirents = await await readdir(dir, { withFileTypes: true });
   const objs = dirents
     .filter((dirent) => dirent.isFile() && dirent.name.endsWith('.slp'))
     .map(async (dirent): Promise<Replay | InvalidReplay> => {
