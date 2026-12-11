@@ -33,8 +33,8 @@ import { lt, valid } from 'semver';
 import LabeledCheckbox from './LabeledCheckbox';
 import {
   AdminedTournament,
-  CopyHostFormat,
   EnforcerSetting,
+  LockableSettings,
   Mode,
   StartggUser,
 } from '../common/types';
@@ -58,53 +58,49 @@ export default function Settings({
   latestAppVersion,
   mode,
   setMode,
-  enforcerSetting,
-  setEnforcerSetting,
-  vlerkMode,
-  setVlerkMode,
-  guidedMode,
-  setGuidedMode,
-  smuggleCostumeIndex,
-  setSmuggleCostumeIndex,
-  useLAN,
-  setUseLAN,
   fileNameFormat,
   setFileNameFormat,
   folderNameFormat,
   setFolderNameFormat,
+  lockableSettings,
+  setEnforcerSetting,
+  setSmuggleCostumeIndex,
+  vlerkMode,
+  setVlerkMode,
+  guidedMode,
+  setGuidedMode,
+  useLAN,
+  setUseLAN,
   hideCopyButton,
   setHideCopyButton,
   setAdminedTournaments,
   setGettingAdminedTournaments,
   showErrorDialog,
   enforcerVersion,
-  hostFormat,
 }: {
   appVersion: string;
   latestAppVersion: string;
   mode: Mode;
   setMode: (mode: Mode) => void;
-  enforcerSetting: EnforcerSetting;
-  setEnforcerSetting: (enforcerSetting: EnforcerSetting) => void;
-  vlerkMode: boolean;
-  setVlerkMode: (vlerkMode: boolean) => void;
-  guidedMode: boolean;
-  setGuidedMode: (guidedMode: boolean) => void;
-  smuggleCostumeIndex: boolean;
-  setSmuggleCostumeIndex: (smuggleCostumeIndex: boolean) => void;
-  useLAN: boolean;
-  setUseLAN: (useLAN: boolean) => void;
   fileNameFormat: string;
   setFileNameFormat: (fileNameFormat: string) => void;
   folderNameFormat: string;
   setFolderNameFormat: (folderNameFormat: string) => void;
+  lockableSettings: LockableSettings;
+  setEnforcerSetting: (enforcerSetting: EnforcerSetting) => void;
+  setSmuggleCostumeIndex: (smuggleCostumeIndex: boolean) => void;
+  vlerkMode: boolean;
+  setVlerkMode: (vlerkMode: boolean) => void;
+  guidedMode: boolean;
+  setGuidedMode: (guidedMode: boolean) => void;
+  useLAN: boolean;
+  setUseLAN: (useLAN: boolean) => void;
   hideCopyButton: boolean;
   setHideCopyButton: (hideCopyButton: boolean) => void;
   setAdminedTournaments: (tournaments: AdminedTournament[]) => void;
   setGettingAdminedTournaments: (gettingAdminedTournaments: boolean) => void;
   showErrorDialog: (errors: string[]) => void;
   enforcerVersion: string;
-  hostFormat: CopyHostFormat;
 }) {
   const [getttingStartggUser, setGettingStartggUser] = useState(true);
   const [startggUser, setStartggUser] = useState<StartggUser | null>(null);
@@ -495,8 +491,8 @@ export default function Settings({
             />
             {(mode === Mode.STARTGG || mode === Mode.OFFLINE_MODE) && (
               <LabeledCheckbox
-                disabled={hostFormat.smuggleCostumeIndex !== undefined}
-                checked={smuggleCostumeIndex}
+                disabled={lockableSettings.locked}
+                checked={lockableSettings.smuggleCostumeIndex}
                 label={
                   <span>
                     Report character color,{' '}
@@ -532,8 +528,8 @@ export default function Settings({
               </InputLabel>
               <Select
                 labelId="enforcer-setting-select-label"
-                disabled={hostFormat.enforcerSetting !== undefined}
-                value={enforcerSetting}
+                disabled={lockableSettings.locked}
+                value={lockableSettings.enforcerSetting}
                 onChange={async (event) => {
                   const newEnforcerSetting = event.target
                     .value as EnforcerSetting;
@@ -565,7 +561,7 @@ export default function Settings({
             <Stack alignItems="end" direction="row" gap="8px">
               <TextField
                 fullWidth
-                disabled={Boolean(hostFormat.fileNameFormat)}
+                disabled={lockableSettings.locked}
                 label="File name format"
                 onChange={(event) => {
                   const newFileNameFormat = event.target.value;
@@ -574,12 +570,12 @@ export default function Settings({
                   }
                 }}
                 size="small"
-                value={`{ordinal}${fileNameFormat}`}
+                value={`{ordinal}${lockableSettings.fileNameFormat}`}
                 variant="standard"
               />
               <DialogContentText paddingBottom="5px">.slp</DialogContentText>
               <Button
-                disabled={Boolean(hostFormat.fileNameFormat)}
+                disabled={lockableSettings.locked}
                 onClick={async () => {
                   setFileNameFormat(
                     await window.electron.resetFileNameFormat(),
@@ -593,7 +589,7 @@ export default function Settings({
             <Stack alignItems="end" direction="row" gap="8px">
               <TextField
                 fullWidth
-                disabled={Boolean(hostFormat.folderNameFormat)}
+                disabled={lockableSettings.locked}
                 label="Folder name format"
                 onChange={(event) => {
                   const newFolderNameFormat = event.target.value;
@@ -602,11 +598,11 @@ export default function Settings({
                   }
                 }}
                 size="small"
-                value={folderNameFormat}
+                value={lockableSettings.folderNameFormat}
                 variant="standard"
               />
               <Button
-                disabled={Boolean(hostFormat.folderNameFormat)}
+                disabled={lockableSettings.locked}
                 onClick={async () => {
                   setFolderNameFormat(
                     await window.electron.resetFolderNameFormat(),

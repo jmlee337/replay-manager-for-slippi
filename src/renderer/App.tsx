@@ -74,6 +74,7 @@ import {
   GuideState,
   Id,
   InvalidReplay,
+  LockableSettings,
   Mode,
   OfflineModeStatus,
   Output,
@@ -296,6 +297,45 @@ function Hello() {
     fileNameFormat: '',
     folderNameFormat: '',
   });
+  const lockableSettings = useMemo<LockableSettings>(() => {
+    const hasHost = Boolean(host.address);
+    return {
+      locked: hasHost,
+      fileNameFormat:
+        hasHost && hostFormat.fileNameFormat
+          ? hostFormat.fileNameFormat
+          : fileNameFormat,
+      folderNameFormat:
+        hasHost && hostFormat.folderNameFormat
+          ? hostFormat.folderNameFormat
+          : folderNameFormat,
+      copySettings:
+        hasHost && hostFormat.copySettings !== undefined
+          ? hostFormat.copySettings
+          : copySettings,
+      enforcerSetting:
+        hasHost && hostFormat.enforcerSetting !== undefined
+          ? hostFormat.enforcerSetting
+          : enforcerSetting,
+      smuggleCostumeIndex:
+        hasHost && hostFormat.smuggleCostumeIndex !== undefined
+          ? hostFormat.smuggleCostumeIndex
+          : smuggleCostumeIndex,
+    };
+  }, [
+    copySettings,
+    enforcerSetting,
+    fileNameFormat,
+    folderNameFormat,
+    smuggleCostumeIndex,
+    host.address,
+    hostFormat.copySettings,
+    hostFormat.enforcerSetting,
+    hostFormat.fileNameFormat,
+    hostFormat.folderNameFormat,
+    hostFormat.smuggleCostumeIndex,
+  ]);
+
   const [useLAN, setUseLAN] = useState(false);
   const [selectedSet, setSelectedSet] = useState<Set>(EMPTY_SET);
   const [selectedSetChain, setSelectedSetChain] = useState(
@@ -490,37 +530,11 @@ function Hello() {
   useEffect(() => {
     window.electron.onCopyHost(async (event, newHost) => {
       if (!newHost.address) {
-        const fileNameFormatPromise = window.electron.getFileNameFormat();
-        const folderNameFormatPromise = window.electron.getFolderNameFormat();
-        const copySettingsPromise = window.electron.getCopySettings();
-        const enforcerSettingPromise = window.electron.getEnforcerSetting();
-        const smuggleCostumeIndexPromise =
-          window.electron.getSmuggleCostumeIndex();
-        setFileNameFormat(await fileNameFormatPromise);
-        setFolderNameFormat(await folderNameFormatPromise);
-        setCopySettings(await copySettingsPromise);
-        setEnforcerSetting(await enforcerSettingPromise);
-        setSmuggleCostumeIndex(await smuggleCostumeIndexPromise);
         setHostFormat({ fileNameFormat: '', folderNameFormat: '' });
       }
       setHost(newHost);
     });
     window.electron.onCopyHostFormat((event, newHostFormat) => {
-      if (newHostFormat.fileNameFormat) {
-        setFileNameFormat(newHostFormat.fileNameFormat);
-      }
-      if (newHostFormat.folderNameFormat) {
-        setFolderNameFormat(newHostFormat.folderNameFormat);
-      }
-      if (newHostFormat.copySettings !== undefined) {
-        setCopySettings({ ...newHostFormat.copySettings, output: Output.ZIP });
-      }
-      if (newHostFormat.enforcerSetting !== undefined) {
-        setEnforcerSetting(newHostFormat.enforcerSetting);
-      }
-      if (newHostFormat.smuggleCostumeIndex !== undefined) {
-        setSmuggleCostumeIndex(newHostFormat.smuggleCostumeIndex);
-      }
       setHostFormat(newHostFormat);
     });
     window.electron.onOfflineModeStatus((event, newOfflineModeStatus) => {
@@ -1430,7 +1444,10 @@ function Hello() {
 
     let offsetMs = 0;
     let startDate = selectedReplays[0].startAt;
-    if (copySettings.writeStartTimes && undoSubdir.length === 0) {
+    if (
+      lockableSettings.copySettings.writeStartTimes &&
+      undoSubdir.length === 0
+    ) {
       const lastReplay = selectedReplays[selectedReplays.length - 1];
       const lastStartMs = lastReplay.startAt.getTime();
       const completedMs =
@@ -1448,9 +1465,9 @@ function Hello() {
     let subdir = '';
     let context: Context | undefined;
     if (
-      copySettings.writeFileNames ||
-      copySettings.output === Output.FOLDER ||
-      copySettings.output === Output.ZIP
+      lockableSettings.copySettings.writeFileNames ||
+      lockableSettings.copySettings.output === Output.FOLDER ||
+      lockableSettings.copySettings.output === Output.ZIP
     ) {
       let allEntrantIdsSet = true;
       const nameObjs = selectedReplays.map((replay) =>
@@ -1534,8 +1551,8 @@ function Hello() {
       }
       const roundLong = String(selectedSet.fullRoundText);
       if (
-        copySettings.output === Output.FOLDER ||
-        copySettings.output === Output.ZIP
+        lockableSettings.copySettings.output === Output.FOLDER ||
+        lockableSettings.copySettings.output === Output.ZIP
       ) {
         const namesObjs: NamesObj[] = nameObjs[0].map((nameObj) => ({
           characterNames: new Map([[nameObj.characterName, 0]]),
@@ -1632,7 +1649,7 @@ function Hello() {
           .join(' + ')}`;
         const singlesChars =
           combinedNameObjs.length === 4 ? playersOnly : playersChars;
-        subdir = String(folderNameFormat);
+        subdir = String(lockableSettings.folderNameFormat);
         subdir = subdir.replace('{date}', format(startDate, 'yyyyMMdd'));
         subdir = subdir.replace('{time}', format(startDate, 'HHmm'));
         subdir = subdir.replace('{roundShort}', roundShort);
@@ -1684,11 +1701,12 @@ function Hello() {
         subdir = subdir.replace('{singlesChars}', singlesChars);
       }
 
-      if (copySettings.writeFileNames) {
+      if (lockableSettings.copySettings.writeFileNames) {
         fileNames = nameObjs.map((game, i) => {
           const { stageId, startAt } = selectedReplays[i];
           const writeStartDate =
-            copySettings.writeStartTimes && undoSubdir.length === 0
+            lockableSettings.copySettings.writeStartTimes &&
+            undoSubdir.length === 0
               ? new Date(startAt.getTime() + offsetMs)
               : startAt;
           const time = format(writeStartDate, 'HHmmss');
@@ -1698,7 +1716,7 @@ function Hello() {
           const singlesChars =
             nameObjs.length === 4 ? playersOnly : playersChars;
 
-          let fileName = `{ordinal}${fileNameFormat}`;
+          let fileName = `{ordinal}${lockableSettings.fileNameFormat}`;
           fileName = fileName.replace(
             '{date}',
             format(writeStartDate, 'yyyyMMdd'),
@@ -1709,7 +1727,9 @@ function Hello() {
           fileName = fileName.replace('{stage}', stageNames.get(stageId) || '');
           fileName = fileName.replace(
             '{ordinal}',
-            copySettings.output === Output.FILES ? time : (i + 1).toString(10),
+            lockableSettings.copySettings.output === Output.FILES
+              ? time
+              : (i + 1).toString(10),
           );
           // do last in case player names contain template strings LOL
           fileName = fileName.replace('{playersOnly}', playersOnly);
@@ -1720,9 +1740,9 @@ function Hello() {
       }
 
       if (
-        copySettings.writeContext &&
-        (copySettings.output === Output.FOLDER ||
-          copySettings.output === Output.ZIP)
+        lockableSettings.copySettings.writeContext &&
+        (lockableSettings.copySettings.output === Output.FOLDER ||
+          lockableSettings.copySettings.output === Output.ZIP)
       ) {
         let canWriteContext = true;
         const scores: ContextScore[] = [];
@@ -1905,7 +1925,10 @@ function Hello() {
     }
 
     let startTimes: string[] = [];
-    if (copySettings.writeStartTimes && undoSubdir.length === 0) {
+    if (
+      lockableSettings.copySettings.writeStartTimes &&
+      undoSubdir.length === 0
+    ) {
       startTimes = selectedReplays.map((replay) =>
         new Date(replay.startAt.getTime() + offsetMs).toISOString(),
       );
@@ -1913,11 +1936,11 @@ function Hello() {
     try {
       await window.electron.writeReplays(
         fileNames,
-        copySettings.output,
+        lockableSettings.copySettings.output,
         selectedReplays,
         startTimes,
         subdir,
-        copySettings.writeDisplayNames,
+        lockableSettings.copySettings.writeDisplayNames,
         context,
       );
       if (violators && violators.length > 0) {
@@ -2485,7 +2508,6 @@ function Hello() {
             setDir={setCopyDir}
             useLAN={useLAN}
             host={host}
-            hostFormat={hostFormat}
             error={copyError}
             setError={setCopyError}
             errorDialogOpen={copyErrorDialogOpen}
@@ -2494,7 +2516,7 @@ function Hello() {
             isCopying={isCopying}
             onCopy={onCopy}
             success={copySuccess}
-            copySettings={copySettings}
+            lockableSettings={lockableSettings}
             setCopySettings={setCopySettings}
             elevateSettings={
               guidedMode &&
@@ -3150,8 +3172,8 @@ function Hello() {
                   guideState === GuideState.PLAYERS
                 }
                 enforcerVersion={ENFORCER_VERSION}
-                enforcerSetting={enforcerSetting}
-                smuggleCostumeIndex={smuggleCostumeIndex}
+                enforcerSetting={lockableSettings.enforcerSetting}
+                smuggleCostumeIndex={lockableSettings.smuggleCostumeIndex}
                 wouldDeleteCopyDir={wouldDeleteCopyDir}
                 replayLoadCount={replayLoadCount}
                 undoSubdir={undoSubdir}
@@ -3231,25 +3253,23 @@ function Hello() {
         }}
         useLAN={useLAN}
         setUseLAN={setUseLAN}
-        enforcerSetting={enforcerSetting}
-        setEnforcerSetting={setEnforcerSetting}
-        vlerkMode={vlerkMode}
-        setVlerkMode={setVlerkMode}
-        guidedMode={guidedMode}
-        setGuidedMode={setGuidedMode}
-        smuggleCostumeIndex={smuggleCostumeIndex}
-        setSmuggleCostumeIndex={setSmuggleCostumeIndex}
         fileNameFormat={fileNameFormat}
         setFileNameFormat={setFileNameFormat}
         folderNameFormat={folderNameFormat}
         setFolderNameFormat={setFolderNameFormat}
+        lockableSettings={lockableSettings}
+        setEnforcerSetting={setEnforcerSetting}
+        setSmuggleCostumeIndex={setSmuggleCostumeIndex}
+        vlerkMode={vlerkMode}
+        setVlerkMode={setVlerkMode}
+        guidedMode={guidedMode}
+        setGuidedMode={setGuidedMode}
         hideCopyButton={hideCopyButton}
         setHideCopyButton={setHideCopyButton}
         setAdminedTournaments={setAdminedTournaments}
         setGettingAdminedTournaments={setGettingAdminedTournaments}
         showErrorDialog={showErrorDialog}
         enforcerVersion={ENFORCER_VERSION}
-        hostFormat={hostFormat}
       />
       <GlobalHotKeys
         keyMap={{

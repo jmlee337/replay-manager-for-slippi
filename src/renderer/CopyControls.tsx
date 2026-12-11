@@ -34,8 +34,8 @@ import {
   Output,
   WebSocketServerStatus,
   CopyHostOrClient,
-  CopyHostFormat,
   GuideState,
+  LockableSettings,
 } from '../common/types';
 import ErrorDialog from './ErrorDialog';
 import LabeledCheckbox from './LabeledCheckbox';
@@ -386,7 +386,6 @@ export default function CopyControls({
   setDir,
   useLAN,
   host,
-  hostFormat,
   error,
   setError,
   errorDialogOpen,
@@ -395,7 +394,7 @@ export default function CopyControls({
   isCopying,
   onCopy,
   success,
-  copySettings,
+  lockableSettings,
   setCopySettings,
   elevateSettings,
   vlerkMode,
@@ -409,7 +408,6 @@ export default function CopyControls({
   setDir: (dir: string) => void;
   useLAN: boolean;
   host: CopyHostOrClient;
-  hostFormat: CopyHostFormat;
   error: string;
   setError: (error: string) => void;
   errorDialogOpen: boolean;
@@ -418,7 +416,7 @@ export default function CopyControls({
   isCopying: boolean;
   onCopy: () => Promise<void>;
   success: string;
-  copySettings: CopySettings;
+  lockableSettings: LockableSettings;
   setCopySettings: (newCopySettings: CopySettings) => void;
   elevateSettings: boolean;
   vlerkMode: boolean;
@@ -497,13 +495,16 @@ export default function CopyControls({
                 <ClientsDialog
                   disabled={!dir}
                   setHosting={async (newHosting: boolean) => {
-                    if (newHosting) {
-                      setCopySettings({
-                        ...copySettings,
+                    if (
+                      newHosting &&
+                      lockableSettings.copySettings.output !== Output.ZIP
+                    ) {
+                      const newCopySettings = {
+                        ...lockableSettings.copySettings,
                         output: Output.ZIP,
-                      });
-                    } else {
-                      setCopySettings(await window.electron.getCopySettings());
+                      };
+                      await window.electron.setCopySettings(newCopySettings);
+                      setCopySettings(newCopySettings);
                     }
                     setHosting(newHosting);
                   }}
@@ -528,7 +529,7 @@ export default function CopyControls({
             open={errorDialogOpen}
           />
           <LuckyStatsDialog
-            output={copySettings.output}
+            output={lockableSettings.copySettings.output}
             showError={(newError) => {
               setError(newError);
               setErrorDialogOpen(true);
@@ -567,14 +568,16 @@ export default function CopyControls({
               >
                 <div>
                   <LabeledCheckbox
-                    checked={copySettings.writeContext}
+                    checked={lockableSettings.copySettings.writeContext}
                     disabled={
-                      hostFormat.copySettings !== undefined ||
-                      copySettings.output === Output.FILES
+                      lockableSettings.locked ||
+                      lockableSettings.copySettings.output === Output.FILES
                     }
                     label="Write context.json"
                     set={async (checked: boolean) => {
-                      const newCopySettings = { ...copySettings };
+                      const newCopySettings = {
+                        ...lockableSettings.copySettings,
+                      };
                       newCopySettings.writeContext = checked;
                       await window.electron.setCopySettings(newCopySettings);
                       setCopySettings(newCopySettings);
@@ -589,11 +592,13 @@ export default function CopyControls({
               >
                 <div>
                   <LabeledCheckbox
-                    checked={copySettings.writeDisplayNames}
-                    disabled={hostFormat.copySettings !== undefined}
+                    checked={lockableSettings.copySettings.writeDisplayNames}
+                    disabled={lockableSettings.locked}
                     label="Overwrite Display Names"
                     set={async (checked: boolean) => {
-                      const newCopySettings = { ...copySettings };
+                      const newCopySettings = {
+                        ...lockableSettings.copySettings,
+                      };
                       newCopySettings.writeDisplayNames = checked;
                       await window.electron.setCopySettings(newCopySettings);
                       setCopySettings(newCopySettings);
@@ -608,11 +613,13 @@ export default function CopyControls({
               >
                 <div>
                   <LabeledCheckbox
-                    checked={copySettings.writeFileNames}
-                    disabled={hostFormat.copySettings !== undefined}
+                    checked={lockableSettings.copySettings.writeFileNames}
+                    disabled={lockableSettings.locked}
                     label="Overwrite File Names"
                     set={async (checked: boolean) => {
-                      const newCopySettings = { ...copySettings };
+                      const newCopySettings = {
+                        ...lockableSettings.copySettings,
+                      };
                       newCopySettings.writeFileNames = checked;
                       await window.electron.setCopySettings(newCopySettings);
                       setCopySettings(newCopySettings);
@@ -628,15 +635,15 @@ export default function CopyControls({
                 <div>
                   <LabeledCheckbox
                     checked={
-                      copySettings.writeStartTimes && undoSubdir.length === 0
+                      lockableSettings.copySettings.writeStartTimes &&
+                      undoSubdir.length === 0
                     }
-                    disabled={
-                      hostFormat.copySettings !== undefined ||
-                      undoSubdir.length > 0
-                    }
+                    disabled={lockableSettings.locked || undoSubdir.length > 0}
                     label="Overwrite Start Times"
                     set={async (checked: boolean) => {
-                      const newCopySettings = { ...copySettings };
+                      const newCopySettings = {
+                        ...lockableSettings.copySettings,
+                      };
                       newCopySettings.writeStartTimes = checked;
                       await window.electron.setCopySettings(newCopySettings);
                       setCopySettings(newCopySettings);
@@ -645,10 +652,10 @@ export default function CopyControls({
                 </div>
               </Tooltip>
               <TextField
-                disabled={hostFormat.copySettings !== undefined || hosting}
+                disabled={lockableSettings.locked || hosting}
                 label="Output"
                 onChange={async (event) => {
-                  const newCopySettings = { ...copySettings };
+                  const newCopySettings = { ...lockableSettings.copySettings };
                   newCopySettings.output = parseInt(event.target.value, 10);
                   await window.electron.setCopySettings(newCopySettings);
                   setCopySettings(newCopySettings);
@@ -656,7 +663,7 @@ export default function CopyControls({
                 select
                 size="small"
                 style={{ marginTop: '8px' }}
-                value={copySettings.output}
+                value={lockableSettings.copySettings.output}
               >
                 <MenuItem value={Output.FILES}>Separate Files</MenuItem>
                 <MenuItem value={Output.FOLDER}>Make Subfolder</MenuItem>

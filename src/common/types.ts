@@ -414,6 +414,15 @@ export type CopyHostFormat = {
   smuggleCostumeIndex?: boolean;
 };
 
+export type LockableSettings = {
+  locked: boolean;
+  fileNameFormat: string;
+  folderNameFormat: string;
+  copySettings: CopySettings;
+  enforcerSetting: EnforcerSetting;
+  smuggleCostumeIndex: boolean;
+};
+
 export enum WebSocketServerStatus {
   STOPPED,
   STARTED,
