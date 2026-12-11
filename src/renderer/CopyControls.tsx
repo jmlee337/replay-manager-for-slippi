@@ -480,6 +480,36 @@ export default function CopyControls({
     setWindowEventListener(WindowEvent.CTRLS, ctrlS);
   }, [ctrlS]);
 
+  const outputTextField = useMemo(
+    () => (
+      <TextField
+        disabled={lockableSettings.locked || hosting || luckyStatsUser !== null}
+        label="Output"
+        onChange={async (event) => {
+          const newCopySettings = { ...lockableSettings.copySettings };
+          newCopySettings.output = parseInt(event.target.value, 10);
+          await window.electron.setCopySettings(newCopySettings);
+          setCopySettings(newCopySettings);
+        }}
+        select
+        size="small"
+        style={{ marginTop: '8px' }}
+        value={lockableSettings.copySettings.output}
+      >
+        <MenuItem value={Output.FILES}>Separate Files</MenuItem>
+        <MenuItem value={Output.FOLDER}>Make Subfolder</MenuItem>
+        <MenuItem value={Output.ZIP}>Make ZIP folder</MenuItem>
+      </TextField>
+    ),
+    [
+      hosting,
+      lockableSettings.copySettings,
+      lockableSettings.locked,
+      luckyStatsUser,
+      setCopySettings,
+    ],
+  );
+
   return (
     <>
       <Divider />
@@ -640,26 +670,17 @@ export default function CopyControls({
                   />
                 </div>
               </Tooltip>
-              <TextField
-                disabled={
-                  lockableSettings.locked || hosting || luckyStatsUser !== null
-                }
-                label="Output"
-                onChange={async (event) => {
-                  const newCopySettings = { ...lockableSettings.copySettings };
-                  newCopySettings.output = parseInt(event.target.value, 10);
-                  await window.electron.setCopySettings(newCopySettings);
-                  setCopySettings(newCopySettings);
-                }}
-                select
-                size="small"
-                style={{ marginTop: '8px' }}
-                value={lockableSettings.copySettings.output}
-              >
-                <MenuItem value={Output.FILES}>Separate Files</MenuItem>
-                <MenuItem value={Output.FOLDER}>Make Subfolder</MenuItem>
-                <MenuItem value={Output.ZIP}>Make ZIP folder</MenuItem>
-              </TextField>
+              {luckyStatsUser ? (
+                <Tooltip
+                  arrow
+                  placement="right"
+                  title="Uploading to LuckyStats requires ZIP"
+                >
+                  <div>{outputTextField}</div>
+                </Tooltip>
+              ) : (
+                outputTextField
+              )}
             </DialogContent>
           </Dialog>
           {(vlerkMode || !hideCopyButton) && (
