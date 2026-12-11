@@ -9,7 +9,7 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Check, Close, Refresh, Warning } from '@mui/icons-material';
 import {
   CallbackServerStatus,
@@ -19,45 +19,35 @@ import {
 } from '../common/types';
 
 export default function LuckyStatsSettings({
+  user,
+  getUser,
+  gettingUser,
+  error,
   mode,
   startggUser,
   parryggApiKey,
 }: {
+  user: LuckyStatsUser | null;
+  getUser: () => Promise<void>;
+  gettingUser: boolean;
+  error: string;
   mode: Mode;
   startggUser: StartggUser | null;
   parryggApiKey: string;
 }) {
   const [open, setOpen] = useState(false);
-  const [error, setError] = useState('');
 
-  const [getting, setGetting] = useState(true);
-  const [user, setUser] = useState<LuckyStatsUser | null>(null);
   const [callbackServerStatus, setCallbackServerStatus] = useState(
     CallbackServerStatus.STOPPED,
   );
-
-  const getUser = useCallback(async () => {
-    try {
-      setGetting(true);
-      setUser(await window.electron.getLuckyStatsUser());
-      setError('');
-    } catch (e: unknown) {
-      if (e instanceof Error) {
-        setError(e.message);
-      }
-    } finally {
-      setGetting(false);
-    }
-  }, []);
 
   useEffect(() => {
     (async () => {
       const callbackServerStatusPromise =
         window.electron.getCallbackServerStatus();
       setCallbackServerStatus(await callbackServerStatusPromise);
-      getUser();
     })();
-  }, [getUser]);
+  }, []);
 
   const [loggingIn, setLoggingIn] = useState(false);
   useEffect(() => {
@@ -71,9 +61,6 @@ export default function LuckyStatsSettings({
         }
         return newCallbackServerStatus;
       });
-    });
-    window.electron.onLuckyStatsUser((event, newUser) => {
-      setUser(newUser);
     });
     window.electron.onLuckyStatsLoggingIn((event, newLoggingIn) => {
       setLoggingIn(newLoggingIn);
@@ -128,7 +115,7 @@ export default function LuckyStatsSettings({
         )}
       </Stack>
       <Stack direction="row" alignItems="center">
-        {(getting || error) && (
+        {(gettingUser || error) && (
           <Stack
             alignItems="center"
             justifyContent="center"
@@ -136,8 +123,8 @@ export default function LuckyStatsSettings({
             width="40px"
             flexShrink={0}
           >
-            {getting && <CircularProgress size="24px" />}
-            {!getting && (
+            {gettingUser && <CircularProgress size="24px" />}
+            {!gettingUser && (
               <IconButton onClick={getUser}>
                 <Refresh />
               </IconButton>
@@ -146,7 +133,7 @@ export default function LuckyStatsSettings({
         )}
         {user ? (
           <Button
-            disabled={getting || Boolean(error)}
+            disabled={gettingUser || Boolean(error)}
             variant="contained"
             onClick={() => {
               window.electron.luckyStatsLogout();
@@ -156,7 +143,7 @@ export default function LuckyStatsSettings({
           </Button>
         ) : (
           <Button
-            disabled={getting || Boolean(error)}
+            disabled={gettingUser || Boolean(error)}
             variant="contained"
             onClick={() => {
               setOpen(true);

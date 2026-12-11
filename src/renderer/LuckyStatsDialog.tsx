@@ -22,7 +22,6 @@ import { Delete, FileUpload, FileUploadOff } from '@mui/icons-material';
 import {
   LuckyStatsStatus,
   RendererLuckyStatsTournamentUpload,
-  Output,
   LuckyFile,
 } from '../common/types';
 
@@ -145,10 +144,8 @@ function TournamentUploadListItem({
 }
 
 export default function LuckyStatsDialog({
-  output,
   showError,
 }: {
-  output: Output;
   showError: (error: string) => void;
 }) {
   const [status, setStatus] = useState<LuckyStatsStatus>({
@@ -183,19 +180,6 @@ export default function LuckyStatsDialog({
     );
   }, []);
 
-  const enabled = useMemo(
-    () => status.connected && output === Output.ZIP,
-    [output, status.connected],
-  );
-  const disabledReason = useMemo(() => {
-    if (!status.connected) {
-      return 'Connect to LuckyStats for automatic uploads';
-    }
-    if (output !== Output.ZIP) {
-      return 'Set output to ZIP folder to upload to LuckyStats';
-    }
-    return '';
-  }, [output, status.connected]);
   const filteredQueue = useMemo(
     () =>
       status.queue.filter(
@@ -239,7 +223,7 @@ export default function LuckyStatsDialog({
           width="40px"
           flexShrink={0}
         >
-          {enabled ? (
+          {status.connected ? (
             <Tooltip
               title={
                 status.error
@@ -262,7 +246,7 @@ export default function LuckyStatsDialog({
               </IconButton>
             </Tooltip>
           ) : (
-            <Tooltip title={disabledReason}>
+            <Tooltip title="Connect to LuckyStats for automatic uploads">
               <FileUploadOff
                 sx={{ color: (theme) => theme.palette.text.disabled }}
               />

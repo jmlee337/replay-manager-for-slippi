@@ -36,6 +36,7 @@ import {
   CopyHostOrClient,
   GuideState,
   LockableSettings,
+  LuckyStatsUser,
 } from '../common/types';
 import ErrorDialog from './ErrorDialog';
 import LabeledCheckbox from './LabeledCheckbox';
@@ -400,6 +401,9 @@ export default function CopyControls({
   vlerkMode,
   undoSubdir,
   hideCopyButton,
+  hosting,
+  setHosting,
+  luckyStatsUser,
   setConfirmedCopySettings,
   guideState,
   setGuideBackdropOpen,
@@ -422,11 +426,13 @@ export default function CopyControls({
   vlerkMode: boolean;
   undoSubdir: string;
   hideCopyButton: boolean;
+  hosting: boolean;
+  setHosting: (hosting: boolean) => void;
+  luckyStatsUser: LuckyStatsUser | null;
   setConfirmedCopySettings: (confirmedCopySettings: boolean) => void;
   guideState: GuideState;
   setGuideBackdropOpen: (backdropOpen: boolean) => void;
 }) {
-  const [hosting, setHosting] = useState(false);
   const [copySettingsOpen, setCopySettingsOpen] = useState(elevateSettings);
   const [copyToastOpen, setCopyToastOpen] = useState(false);
 
@@ -492,23 +498,7 @@ export default function CopyControls({
           {useLAN && (
             <>
               {!host.address && (
-                <ClientsDialog
-                  disabled={!dir}
-                  setHosting={async (newHosting: boolean) => {
-                    if (
-                      newHosting &&
-                      lockableSettings.copySettings.output !== Output.ZIP
-                    ) {
-                      const newCopySettings = {
-                        ...lockableSettings.copySettings,
-                        output: Output.ZIP,
-                      };
-                      await window.electron.setCopySettings(newCopySettings);
-                      setCopySettings(newCopySettings);
-                    }
-                    setHosting(newHosting);
-                  }}
-                />
+                <ClientsDialog disabled={!dir} setHosting={setHosting} />
               )}
               {!hosting && <HostsDialog host={host} />}
             </>
@@ -529,7 +519,6 @@ export default function CopyControls({
             open={errorDialogOpen}
           />
           <LuckyStatsDialog
-            output={lockableSettings.copySettings.output}
             showError={(newError) => {
               setError(newError);
               setErrorDialogOpen(true);
@@ -652,7 +641,9 @@ export default function CopyControls({
                 </div>
               </Tooltip>
               <TextField
-                disabled={lockableSettings.locked || hosting}
+                disabled={
+                  lockableSettings.locked || hosting || luckyStatsUser !== null
+                }
                 label="Output"
                 onChange={async (event) => {
                   const newCopySettings = { ...lockableSettings.copySettings };

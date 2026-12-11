@@ -35,6 +35,7 @@ import {
   AdminedTournament,
   EnforcerSetting,
   LockableSettings,
+  LuckyStatsUser,
   Mode,
   StartggUser,
 } from '../common/types';
@@ -73,6 +74,10 @@ export default function Settings({
   setUseLAN,
   hideCopyButton,
   setHideCopyButton,
+  luckyStatsUser,
+  getLuckyStatsUser,
+  gettingLuckyStatsUser,
+  luckyStatsUserError,
   setAdminedTournaments,
   setGettingAdminedTournaments,
   showErrorDialog,
@@ -97,6 +102,10 @@ export default function Settings({
   setUseLAN: (useLAN: boolean) => void;
   hideCopyButton: boolean;
   setHideCopyButton: (hideCopyButton: boolean) => void;
+  luckyStatsUser: LuckyStatsUser | null;
+  getLuckyStatsUser: () => Promise<void>;
+  gettingLuckyStatsUser: boolean;
+  luckyStatsUserError: string;
   setAdminedTournaments: (tournaments: AdminedTournament[]) => void;
   setGettingAdminedTournaments: (gettingAdminedTournaments: boolean) => void;
   showErrorDialog: (errors: string[]) => void;
@@ -388,6 +397,10 @@ export default function Settings({
               mode === Mode.PARRYGG ||
               mode === Mode.OFFLINE_MODE) && (
               <LuckyStatsSettings
+                user={luckyStatsUser}
+                getUser={getLuckyStatsUser}
+                gettingUser={gettingLuckyStatsUser}
+                error={luckyStatsUserError}
                 mode={mode}
                 startggUser={startggUser}
                 parryggApiKey={parryggApiKey}

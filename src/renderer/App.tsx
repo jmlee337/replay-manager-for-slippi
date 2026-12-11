@@ -75,6 +75,7 @@ import {
   Id,
   InvalidReplay,
   LockableSettings,
+  LuckyStatsUser,
   Mode,
   OfflineModeStatus,
   Output,
@@ -297,8 +298,19 @@ function Hello() {
     fileNameFormat: '',
     folderNameFormat: '',
   });
+  const [hosting, setHosting] = useState(false);
+  const [luckyStatsUser, setLuckyStatsUser] = useState<LuckyStatsUser | null>(
+    null,
+  );
+  const [gettingLuckyStatsUser, setGettingLuckyStatsUser] = useState(true);
+  const [luckyStatsUserError, setLuckyStatsUserError] = useState('');
   const lockableSettings = useMemo<LockableSettings>(() => {
     const hasHost = Boolean(host.address);
+    const overrideCopySettings = { ...copySettings };
+    if (hosting || luckyStatsUser) {
+      overrideCopySettings.output = Output.ZIP;
+    }
+
     return {
       locked: hasHost,
       fileNameFormat:
@@ -312,7 +324,7 @@ function Hello() {
       copySettings:
         hasHost && hostFormat.copySettings !== undefined
           ? hostFormat.copySettings
-          : copySettings,
+          : overrideCopySettings,
       enforcerSetting:
         hasHost && hostFormat.enforcerSetting !== undefined
           ? hostFormat.enforcerSetting
@@ -323,6 +335,8 @@ function Hello() {
           : smuggleCostumeIndex,
     };
   }, [
+    hosting,
+    luckyStatsUser,
     copySettings,
     enforcerSetting,
     fileNameFormat,
@@ -393,6 +407,7 @@ function Hello() {
       startggTournament,
     ],
   );
+
   const copyDirSet = useMemo(() => copyDir.length > 0, [copyDir]);
   const guidedDialogOpen = useMemo(
     () => guidedMode && (!tournamentSet || !copyDirSet),
@@ -434,6 +449,7 @@ function Hello() {
       // req network
       const latestAppVersionPromise = window.electron.getLatestVersion();
       const tournamentsPromise = window.electron.getTournaments();
+      const luckyStatsUserPromise = await window.electron.getLuckyStatsUser();
 
       setAppVersion(await appVersionPromise);
       setMode(await modePromise);
@@ -501,11 +517,29 @@ function Hello() {
         );
       }
       setGettingAdminedTournaments(false);
+      try {
+        setLuckyStatsUser(await luckyStatsUserPromise);
+      } catch (e: unknown) {
+        if (e instanceof Error) {
+          setLuckyStatsUserError(e.message);
+        }
+      }
+      setGettingLuckyStatsUser(false);
       if (errorMessages.length > 0) {
         showErrorDialog(errorMessages);
       }
     };
     inner();
+  }, []);
+
+  const getLuckyStatsUser = useCallback(async () => {
+    try {
+      setLuckyStatsUser(await window.electron.getLuckyStatsUser());
+    } catch (e: unknown) {
+      if (e instanceof Error) {
+        setLuckyStatsUserError(e.message);
+      }
+    }
   }, []);
 
   const stations = useMemo(() => {
@@ -536,6 +570,9 @@ function Hello() {
     });
     window.electron.onCopyHostFormat((event, newHostFormat) => {
       setHostFormat(newHostFormat);
+    });
+    window.electron.onLuckyStatsUser((event, newLuckyStatsUser) => {
+      setLuckyStatsUser(newLuckyStatsUser);
     });
     window.electron.onOfflineModeStatus((event, newOfflineModeStatus) => {
       setOfflineModeStatus(newOfflineModeStatus);
@@ -2527,6 +2564,11 @@ function Hello() {
             vlerkMode={vlerkMode}
             undoSubdir={undoSubdir}
             hideCopyButton={hideCopyButton}
+            hosting={hosting}
+            setHosting={useCallback((newHosting: boolean) => {
+              setHosting(newHosting);
+            }, [])}
+            luckyStatsUser={luckyStatsUser}
             setConfirmedCopySettings={setConfirmedCopySettings}
             guideState={guideState}
             setGuideBackdropOpen={setGuideBackdropOpen}
@@ -3266,6 +3308,10 @@ function Hello() {
         setGuidedMode={setGuidedMode}
         hideCopyButton={hideCopyButton}
         setHideCopyButton={setHideCopyButton}
+        luckyStatsUser={luckyStatsUser}
+        getLuckyStatsUser={getLuckyStatsUser}
+        gettingLuckyStatsUser={gettingLuckyStatsUser}
+        luckyStatsUserError={luckyStatsUserError}
         setAdminedTournaments={setAdminedTournaments}
         setGettingAdminedTournaments={setGettingAdminedTournaments}
         showErrorDialog={showErrorDialog}
