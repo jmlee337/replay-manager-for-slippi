@@ -101,6 +101,10 @@ export default function LuckyStatsSettings({
                   <Close color="error" />
                 </Tooltip>
               ))}
+            {/*
+             * TODO: check to make sure parryggUser matches LuckyStats parrygg
+             * connection once parry.gg has OAuth with LuckyStats
+             */}
             {mode === Mode.PARRYGG && parryggApiKey && (
               <Check color="success" />
             )}

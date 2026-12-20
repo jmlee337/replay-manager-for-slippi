@@ -37,6 +37,8 @@ import {
   Seed,
   Slot,
   BracketType,
+  UserServiceClient,
+  GetUserRequest,
 } from '@parry-gg/client';
 import { Struct } from 'google-protobuf/google/protobuf/struct_pb';
 import { RpcError, StatusCode } from 'grpc-web';
@@ -56,6 +58,7 @@ import {
   ParryggGameSlot,
   ParryggGameParticipant,
   ParryggCharacterSelection,
+  ParryggUser,
 } from '../common/types';
 
 // XMLHttpRequest polyfill for grpcweb requests
@@ -83,6 +86,7 @@ const matchGameClient = new MatchGameServiceClient(PARRYGG_API_BASE);
 const bracketClient = new BracketServiceClient(PARRYGG_API_BASE);
 const eventClient = new EventServiceClient(PARRYGG_API_BASE);
 const phaseClient = new PhaseServiceClient(PARRYGG_API_BASE);
+const userClient = new UserServiceClient(PARRYGG_API_BASE);
 
 function createAuthMetadata(apiKey: string): { [key: string]: string } {
   return {
@@ -103,6 +107,27 @@ async function callParrygg<T>(call: Promise<T>): Promise<T> {
     }
     throw e;
   }
+}
+
+export async function getCurrentParryggUser(
+  apiKey: string,
+): Promise<ParryggUser | null> {
+  if (!apiKey) {
+    return null;
+  }
+
+  const getUserResponse = await callParrygg(
+    userClient.getUser(new GetUserRequest(), createAuthMetadata(apiKey)),
+  );
+  const user = getUserResponse.getUser();
+  if (!user) {
+    return null;
+  }
+
+  return {
+    id: user.getId(),
+    gamerTag: user.getGamerTag(),
+  };
 }
 
 function getSlug(tournament: Tournament.AsObject) {

@@ -87,6 +87,7 @@ import {
   callParryggSet,
   getAdminedParryggTournaments,
   getSelectedParryggSetChain,
+  getCurrentParryggUser,
 } from './parrygg';
 import {
   appendEnforcerResult,
@@ -1469,6 +1470,11 @@ export default function setupIPCs(
 
   ipcMain.removeHandler('getCurrentUser');
   ipcMain.handle('getCurrentUser', () => getCurrentUser(sggApiKey));
+
+  ipcMain.removeHandler('getCurrentParryggUser');
+  ipcMain.handle('getCurrentParryggUser', () =>
+    getCurrentParryggUser(parryggApiKey),
+  );
 
   ipcMain.removeHandler('getTournaments');
   ipcMain.handle('getTournaments', async () => {

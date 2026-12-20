@@ -37,6 +37,7 @@ import {
   LockableSettings,
   LuckyStatsUser,
   Mode,
+  ParryggUser,
   StartggUser,
 } from '../common/types';
 import LuckyStatsSettings from './LuckyStatsSettings';
@@ -139,12 +140,28 @@ export default function Settings({
     }
   }, []);
 
-  // TODO: get parry.gg user as well when supported
+  const [gettingParryggUser, setGettingParryggUser] = useState(true);
+  const [parryggUser, setParryggUser] = useState<ParryggUser | null>(null);
+  const [parryggUserError, setParryggUserError] = useState('');
+  const getParryggUser = useCallback(async () => {
+    try {
+      setGettingParryggUser(true);
+      setParryggUser(await window.electron.getCurrentParryggUser());
+      setParryggUserError('');
+    } catch (e: unknown) {
+      setParryggUser(null);
+      if (e instanceof Error) {
+        setParryggUserError(e.message);
+      }
+    } finally {
+      setGettingParryggUser(false);
+    }
+  }, []);
+
   useEffect(() => {
-    (async () => {
-      getStartggUser();
-    })();
-  }, [getStartggUser]);
+    getStartggUser();
+    getParryggUser();
+  }, [getStartggUser, getParryggUser]);
 
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -377,6 +394,24 @@ export default function Settings({
                   value={parryggApiKey}
                   variant="standard"
                 />
+                {parryggUserError || gettingParryggUser ? (
+                  <Stack
+                    alignItems="center"
+                    justifyContent="center"
+                    height="40px"
+                    width="40px"
+                    flexShrink={0}
+                  >
+                    {gettingParryggUser && <CircularProgress size="24px" />}
+                    {!gettingParryggUser && (
+                      <IconButton onClick={getParryggUser}>
+                        <Refresh />
+                      </IconButton>
+                    )}
+                  </Stack>
+                ) : (
+                  <Stack marginRight="8px" />
+                )}
                 <Button
                   disabled={copied}
                   endIcon={copied ? undefined : <ContentCopy />}
@@ -390,6 +425,12 @@ export default function Settings({
                   {copied ? 'Copied!' : 'Copy'}
                 </Button>
               </Stack>
+              {(parryggUserError || parryggUser) && (
+                <Typography variant="caption">
+                  {parryggUserError && `parry.gg error: ${parryggUserError}`}
+                  {parryggUser && `parry.gg: ${parryggUser.gamerTag}`}
+                </Typography>
+              )}
             </>
           )}
           <Stack marginTop="8px">

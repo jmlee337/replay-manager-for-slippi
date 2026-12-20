@@ -643,3 +643,8 @@ export type StartggUser = {
   userId: number;
   gamerTag: string;
 };
+
+export type ParryggUser = {
+  id: string;
+  gamerTag: string;
+};

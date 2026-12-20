@@ -33,6 +33,7 @@ import {
   LuckyStatsStatus,
   RendererLuckyStatsTournamentUpload,
   LuckyFile,
+  ParryggUser,
 } from '../common/types';
 
 const electronHandler = {
@@ -267,6 +268,8 @@ const electronHandler = {
     ipcRenderer.invoke('reportOfflineModeSet', id, winnerId, isDQ, gameData),
   getCurrentUser: (): Promise<StartggUser | null> =>
     ipcRenderer.invoke('getCurrentUser'),
+  getCurrentParryggUser: (): Promise<ParryggUser | null> =>
+    ipcRenderer.invoke('getCurrentParryggUser'),
   getTournaments: (): Promise<AdminedTournament[]> =>
     ipcRenderer.invoke('getTournaments'),
   getManualNames: (): Promise<string[]> => ipcRenderer.invoke('getManualNames'),
