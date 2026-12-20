@@ -251,10 +251,10 @@
     "win": {
       "target": [
         "nsis"
-      ],
-      "nsis": {
-        "include": "assets/installer.nsh"
-      }
+      ]
+    },
+    "nsis": {
+      "include": "assets/installer.nsh"
     },
     "linux": {
       "target": [
