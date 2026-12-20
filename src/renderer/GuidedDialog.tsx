@@ -38,6 +38,7 @@ export default function GuidedDialog({
   setState,
   backdropOpen,
   setBackdropOpen,
+  setGuidedMode,
 }: {
   open: boolean;
   mode: Mode;
@@ -58,6 +59,7 @@ export default function GuidedDialog({
   setState: (state: GuideState) => void;
   backdropOpen: boolean;
   setBackdropOpen: (backdropOpen: boolean) => void;
+  setGuidedMode: (guidedMode: boolean) => void;
 }) {
   return (
     <>
@@ -80,10 +82,40 @@ export default function GuidedDialog({
         }}
       >
         {(!tournamentSet || !copyDirSet) && (
-          <Alert severity="error">Walkthrough mode not ready</Alert>
+          <Alert
+            severity="error"
+            action={
+              <Button
+                variant="contained"
+                onClick={() => {
+                  window.electron.setGuidedMode(false);
+                  setGuidedMode(false);
+                }}
+              >
+                Disable
+              </Button>
+            }
+          >
+            Walkthrough mode not ready
+          </Alert>
         )}
         {tournamentSet && copyDirSet && !confirmedCopySettings && (
-          <Alert severity="warning">Confirm copy settings</Alert>
+          <Alert
+            severity="warning"
+            action={
+              <Button
+                variant="contained"
+                onClick={() => {
+                  window.electron.setGuidedMode(false);
+                  setGuidedMode(false);
+                }}
+              >
+                Disable
+              </Button>
+            }
+          >
+            Confirm copy settings
+          </Alert>
         )}
         {tournamentSet &&
           copyDirSet &&

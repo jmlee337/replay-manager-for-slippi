@@ -391,6 +391,17 @@ function Hello() {
     });
   const [manualNames, setManualNames] = useState<string[]>([]);
   const [undoSubdir, setUndoSubdir] = useState('');
+  const [startggApiKey, setStartggApiKey] = useState('');
+  const [parryggApiKey, setParryggApiKey] = useState('');
+  const [gotSettings, setGotSettings] = useState(false);
+
+  const toggleGuidedMode = useCallback(() => {
+    setGuidedMode((old) => {
+      window.electron.setGuidedMode(!old);
+      return !old;
+    });
+  }, []);
+
   const tournamentSet = useMemo(
     () =>
       (mode === Mode.STARTGG && startggTournament.slug.length > 0) ||
@@ -409,9 +420,15 @@ function Hello() {
   );
 
   const copyDirSet = useMemo(() => copyDir.length > 0, [copyDir]);
+  const apiKeyNeeded = useMemo(
+    () =>
+      (mode === Mode.STARTGG && !startggApiKey) ||
+      (mode === Mode.PARRYGG && !parryggApiKey),
+    [mode, parryggApiKey, startggApiKey],
+  );
   const guidedDialogOpen = useMemo(
-    () => guidedMode && (!tournamentSet || !copyDirSet),
-    [copyDirSet, guidedMode, tournamentSet],
+    () => guidedMode && !apiKeyNeeded && (!tournamentSet || !copyDirSet),
+    [apiKeyNeeded, copyDirSet, guidedMode, tournamentSet],
   );
   useEffect(() => {
     const inner = async () => {
@@ -445,6 +462,8 @@ function Hello() {
         window.electron.getCurrentOfflineModeTournament();
       const manualNamesPromise = window.electron.getManualNames();
       const undoSubdirPromise = window.electron.getUndoSubdir();
+      const startggApiKeyPromise = window.electron.getStartggKey();
+      const parryggApiKeyPromise = window.electron.getParryggKey();
 
       // req network
       const latestAppVersionPromise = window.electron.getLatestVersion();
@@ -497,6 +516,9 @@ function Hello() {
       setOfflineModeTournament(await offlineModeTournamentPromise);
       setManualNames(await manualNamesPromise);
       setUndoSubdir(await undoSubdirPromise);
+      setStartggApiKey(await startggApiKeyPromise);
+      setParryggApiKey(await parryggApiKeyPromise);
+      setGotSettings(true);
 
       // req network
       const errorMessages: string[] = [];
@@ -2665,17 +2687,13 @@ function Hello() {
                   setState={setGuideState}
                   backdropOpen={guideBackdropOpen}
                   setBackdropOpen={setGuideBackdropOpen}
+                  setGuidedMode={setGuidedMode}
                 />
                 <Stack>
                   <Typography
                     variant="caption"
                     style={{ cursor: 'pointer' }}
-                    onClick={() => {
-                      setGuidedMode((old) => {
-                        window.electron.setGuidedMode(!old);
-                        return !old;
-                      });
-                    }}
+                    onClick={toggleGuidedMode}
                   >
                     F1: Walkthrough Mode Off
                   </Typography>
@@ -2950,12 +2968,7 @@ function Hello() {
                   <Typography
                     variant="caption"
                     style={{ cursor: 'pointer' }}
-                    onClick={() => {
-                      setGuidedMode((old) => {
-                        window.electron.setGuidedMode(!old);
-                        return !old;
-                      });
-                    }}
+                    onClick={toggleGuidedMode}
                   >
                     F1: Walkthrough Mode
                   </Typography>
@@ -3286,6 +3299,11 @@ function Hello() {
       <Settings
         appVersion={appVersion}
         latestAppVersion={latestAppVersion}
+        startggApiKey={startggApiKey}
+        setStartggApiKey={setStartggApiKey}
+        parryggApiKey={parryggApiKey}
+        setParryggApiKey={setParryggApiKey}
+        gotSettings={gotSettings}
         mode={mode}
         setMode={async (newMode: Mode) => {
           setMode(newMode);
@@ -3364,12 +3382,7 @@ function Hello() {
               setGettingReportedSubdirs(false);
             }
           },
-          WALKTHROUGH: () => {
-            setGuidedMode((old) => {
-              window.electron.setGuidedMode(!old);
-              return !old;
-            });
-          },
+          WALKTHROUGH: toggleGuidedMode,
         }}
       />
     </>

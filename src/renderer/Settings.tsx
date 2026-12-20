@@ -57,6 +57,11 @@ function LabeledRadioButton({ label, value }: { label: string; value: Mode }) {
 export default function Settings({
   appVersion,
   latestAppVersion,
+  gotSettings,
+  startggApiKey,
+  setStartggApiKey,
+  parryggApiKey,
+  setParryggApiKey,
   mode,
   setMode,
   fileNameFormat,
@@ -85,6 +90,11 @@ export default function Settings({
 }: {
   appVersion: string;
   latestAppVersion: string;
+  gotSettings: boolean;
+  startggApiKey: string;
+  setStartggApiKey: (startggApiKey: string) => void;
+  parryggApiKey: string;
+  setParryggApiKey: (parryggApiKey: string) => void;
   mode: Mode;
   setMode: (mode: Mode) => void;
   fileNameFormat: string;
@@ -129,19 +139,9 @@ export default function Settings({
     }
   }, []);
 
-  // TODO: parry.gg user when supported
-
-  const [gotSettings, setGotSettings] = useState(false);
-  const [startggApiKey, setStartggApiKey] = useState('');
-  const [parryggApiKey, setParryggApiKey] = useState('');
+  // TODO: get parry.gg user as well when supported
   useEffect(() => {
     (async () => {
-      const startggKeyPromise = window.electron.getStartggKey();
-      const parryggKeyPromise = window.electron.getParryggKey();
-      setStartggApiKey(await startggKeyPromise);
-      setParryggApiKey(await parryggKeyPromise);
-      setGotSettings(true);
-
       getStartggUser();
     })();
   }, [getStartggUser]);
