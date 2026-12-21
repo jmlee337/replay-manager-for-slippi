@@ -1387,6 +1387,18 @@ export async function assignStream(key: string, setId: Id, streamId: number) {
   setSelectedSetId(updatedSet.id);
 }
 
+const UNASSIGN_STREAM_MUTATION = `
+  mutation UnassignStream($setId: ID!) {
+    unassignStream(setId: $setId) {${GQL_SET_INNER}}
+  }
+`;
+export async function unassignStream(key: string, setId: Id) {
+  const data = await fetchGql(key, UNASSIGN_STREAM_MUTATION, { setId });
+  const updatedSet = gqlSetToSet(data.unassignStream);
+  idToSet.set(updatedSet.id, updatedSet);
+  setSelectedSetId(updatedSet.id);
+}
+
 const ASSIGN_STATION_MUTATION = `
   mutation AssignStation($setId: ID!, $stationId: ID!) {
     assignStation(setId: $setId, stationId: $stationId) {${GQL_SET_INNER}}
@@ -1398,6 +1410,18 @@ export async function assignStation(key: string, setId: Id, stationId: number) {
     stationId,
   });
   const updatedSet = gqlSetToSet(data.assignStation);
+  idToSet.set(updatedSet.id, updatedSet);
+  setSelectedSetId(updatedSet.id);
+}
+
+const UNASSIGN_STATION_MUTATION = `
+  mutation UnassignStation($setId: ID!) {
+    unassignStation(setId: $setId) {${GQL_SET_INNER}}
+  }
+`;
+export async function unassignStation(key: string, setId: Id) {
+  const data = await fetchGql(key, UNASSIGN_STATION_MUTATION, { setId });
+  const updatedSet = gqlSetToSet(data.unassignStation);
   idToSet.set(updatedSet.id, updatedSet);
   setSelectedSetId(updatedSet.id);
 }

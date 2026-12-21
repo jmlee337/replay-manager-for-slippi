@@ -65,6 +65,8 @@ import {
   getPoolsByWave,
   getSelectedSetChain,
   getCurrentUser,
+  unassignStream,
+  unassignStation,
 } from './startgg';
 import {
   getReplaysInDir,
@@ -1051,6 +1053,35 @@ export default function setupIPCs(
     },
   );
 
+  ipcMain.removeHandler('unassignStream');
+  ipcMain.handle('unassignStream', async (event, originalSet: Set) => {
+    if (!sggApiKey) {
+      throw new Error('Please set start.gg API key');
+    }
+    try {
+      await unassignStream(sggApiKey, originalSet.id);
+    } catch (e: unknown) {
+      if (
+        e instanceof Error &&
+        e.message.startsWith('An unknown error has occurred')
+      ) {
+        const realSetId = await getRealSetId(sggApiKey, originalSet);
+        if (realSetId) {
+          await unassignStream(sggApiKey, realSetId);
+        } else {
+          throw e;
+        }
+      } else {
+        throw e;
+      }
+    }
+    await getPhaseGroup(sggApiKey, assertInteger(selectedPhaseGroupId));
+    mainWindow.webContents.send('tournament', {
+      selectedSet: getSelectedSet(),
+      startggTournament: getCurrentTournament(),
+    });
+  });
+
   ipcMain.removeHandler('assignStation');
   ipcMain.handle(
     'assignStation',
@@ -1083,6 +1114,36 @@ export default function setupIPCs(
       });
     },
   );
+
+  ipcMain.removeHandler('unassignStation');
+  ipcMain.handle('unassignStation', async (event, originalSet: Set) => {
+    if (!sggApiKey) {
+      throw new Error('Please set start.gg API key');
+    }
+
+    try {
+      await unassignStation(sggApiKey, originalSet.id);
+    } catch (e: unknown) {
+      if (
+        e instanceof Error &&
+        e.message.startsWith('An unknown error has occurred')
+      ) {
+        const realSetId = await getRealSetId(sggApiKey, originalSet);
+        if (realSetId) {
+          await unassignStation(sggApiKey, realSetId);
+        } else {
+          throw e;
+        }
+      } else {
+        throw e;
+      }
+    }
+    await getPhaseGroup(sggApiKey, assertInteger(selectedPhaseGroupId));
+    mainWindow.webContents.send('tournament', {
+      selectedSet: getSelectedSet(),
+      startggTournament: getCurrentTournament(),
+    });
+  });
 
   ipcMain.removeHandler('resetSet');
   ipcMain.handle('resetSet', async (event, setId: number) => {

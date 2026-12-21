@@ -51,7 +51,11 @@ export default function AssignStream({
     setAssigning(true);
     try {
       if (mode === Mode.STARTGG) {
-        await window.electron.assignStream(selectedSet, streamId);
+        if (streamId === 0) {
+          await window.electron.unassignStream(selectedSet);
+        } else {
+          await window.electron.assignStream(selectedSet, streamId);
+        }
       } else if (mode === Mode.OFFLINE_MODE) {
         await window.electron.assignOfflineModeSetStream(
           assertInteger(selectedSet.id),
@@ -70,7 +74,11 @@ export default function AssignStream({
     setAssigning(true);
     try {
       if (mode === Mode.STARTGG) {
-        await window.electron.assignStation(selectedSet, stationId);
+        if (stationId === 0) {
+          await window.electron.unassignStation(selectedSet);
+        } else {
+          await window.electron.assignStation(selectedSet, stationId);
+        }
       } else if (mode === Mode.OFFLINE_MODE) {
         await window.electron.assignOfflineModeSetStation(
           assertInteger(selectedSet.id),
@@ -195,9 +203,16 @@ export default function AssignStream({
           {stations.length > 0 && (
             <>
               {selectedSet.station && (
-                <ListItemText style={{ padding: '12px 0', margin: '8px 0 0' }}>
-                  Assigned to station {selectedSet.station.number}
-                </ListItemText>
+                <ListItemButton
+                  disabled={assigning}
+                  disableGutters
+                  style={{ marginTop: '8px' }}
+                  onClick={() => assignStation(0)}
+                >
+                  <ListItemText>
+                    Remove from station {selectedSet.station.number}
+                  </ListItemText>
+                </ListItemButton>
               )}
               <List
                 disablePadding

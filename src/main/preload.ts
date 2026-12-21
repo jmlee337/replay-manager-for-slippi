@@ -194,8 +194,12 @@ const electronHandler = {
     ipcRenderer.invoke('getPhaseGroup', id),
   assignStream: (originalSet: Set, streamId: number): Promise<void> =>
     ipcRenderer.invoke('assignStream', originalSet, streamId),
+  unassignStream: (originalSet: Set): Promise<void> =>
+    ipcRenderer.invoke('unassignStream', originalSet),
   assignStation: (originalSet: Set, stationId: number): Promise<void> =>
     ipcRenderer.invoke('assignStation', originalSet, stationId),
+  unassignStation: (originalSet: Set): Promise<void> =>
+    ipcRenderer.invoke('unassignStation', originalSet),
   resetSet: (id: number): Promise<void> => ipcRenderer.invoke('resetSet', id),
   callSet: (originalSet: Set): Promise<void> =>
     ipcRenderer.invoke('callSet', originalSet),
